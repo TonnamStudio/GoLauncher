@@ -1,0 +1,1168 @@
+import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import type {
+  ContentType,
+  CrashReportAdvice,
+  DownloadProgressEvent,
+  GameLogEvent,
+  GameProfile,
+  InstalledContent,
+  JavaRuntimeStatus,
+  LauncherSettings,
+  LauncherUpdateInfo,
+  MinecraftVersionEntry,
+  ModLoaderType,
+  ModpackVersionEntry,
+  PlayerAccount,
+  QuickPlayTarget,
+  UnifiedSearchItem,
+} from "../types";
+
+export type NavSection = "installations" | "modpacks" | "console" | "settings";
+
+export type InstallationSubTab =
+  | "mods"
+  | "add-content"
+  | "resourcepacks"
+  | "shaders"
+  | "worlds"
+  | "screenshots"
+  | "instance-settings"
+  | "logs";
+
+export interface LoadingModalState {
+  profileId: string | null;
+  mode: "install" | "launch";
+  minimized: boolean;
+}
+
+interface LauncherStore {
+  isBooting: boolean;
+  bootStage: string;
+
+  activeSection: NavSection;
+  profiles: GameProfile[];
+  openInstallationId: string | null;
+  installationTab: InstallationSubTab;
+
+  accounts: PlayerAccount[];
+  settings: LauncherSettings | null;
+  mcVersions: MinecraftVersionEntry[];
+  includeSnapshots: boolean;
+  javaStatuses: JavaRuntimeStatus[];
+
+  installedItems: InstalledContent[];
+  checkingUpdates: boolean;
+
+  // Launcher Self-Update (GitHub Releases & Repo Manifest)
+  launcherVersion: string;
+  launcherUpdate: LauncherUpdateInfo | null;
+  checkingLauncherUpdate: boolean;
+  installingLauncherUpdate: boolean;
+  updateModalOpen: boolean;
+
+  // In-Installation "+ Add Content" Unified Browser state
+  addQuery: string;
+  addContentType: ContentType;
+  addSourceFilter: "all" | "modrinth" | "curseforge" | "github";
+  strictVersionFilter: boolean;
+  addResults: UnifiedSearchItem[];
+  addLoading: boolean;
+  installingIds: Record<string, boolean>;
+
+  // Standalone "Browse Modpacks" section state
+  modpackQuery: string;
+  modpackLoaderFilter: "all" | ModLoaderType;
+  modpackVersionFilter: string;
+  modpackResults: UnifiedSearchItem[];
+  modpackLoading: boolean;
+
+  // Runtime & Dedicated Loading Screen state
+  isSigningInMicrosoft: boolean;
+  activeDownload: DownloadProgressEvent | null;
+  loadingModal: LoadingModalState | null;
+  launchingProfileId: string | null;
+  runningProfileId: string | null;
+  logs: GameLogEvent[];
+  lastCrash: CrashReportAdvice | null;
+  toast: { message: string; type: "success" | "error" | "info" } | null;
+
+  // Navigation & Modal actions
+  setActiveSection: (section: NavSection) => void;
+  openInstallation: (id: string, initialTab?: InstallationSubTab) => Promise<void>;
+  closeInstallation: () => void;
+  setInstallationTab: (tab: InstallationSubTab, addType?: ContentType) => void;
+  minimizeLoadingModal: () => void;
+  restoreLoadingModal: () => void;
+
+  showToast: (message: string, type?: "success" | "error" | "info") => void;
+  clearCrash: () => void;
+  clearLogs: () => void;
+  initApp: () => Promise<void>;
+  setIncludeSnapshots: (include: boolean) => Promise<void>;
+
+  // Installation CRUD, Pre-Download & Launch
+  createInstallation: (
+    name: string,
+    gameVersion: string,
+    loader: ModLoaderType,
+    loaderVersion: string | null,
+    icon: string,
+    memoryMb: number,
+    preDownloadNow?: boolean
+  ) => Promise<GameProfile | null>;
+  prepareInstallationFiles: (profileId: string) => Promise<void>;
+  updateInstallation: (
+    id: string,
+    name: string,
+    gameVersion: string,
+    loader: ModLoaderType,
+    loaderVersion: string | null,
+    icon: string | null,
+    memoryMb: number,
+    jvmArgs: string | null,
+    javaPath: string | null
+  ) => Promise<void>;
+  deleteInstallation: (id: string) => Promise<void>;
+  duplicateInstallation: (id: string) => Promise<void>;
+  exportInstallation: (id: string, destPath: string) => Promise<void>;
+  reorderInstallations: (orderedIds: string[]) => Promise<void>;
+  openFolder: (profileId: string, subfolder?: string) => Promise<void>;
+  launchInstallation: (profileId: string, quickPlay?: QuickPlayTarget) => Promise<void>;
+  stopRunningGame: (profileId: string) => Promise<void>;
+
+  // In-Installation "+ Add Content" Browser
+  setAddFilter: (
+    patch: Partial<{
+      addQuery: string;
+      addContentType: ContentType;
+      addSourceFilter: "all" | "modrinth" | "curseforge" | "github";
+      strictVersionFilter: boolean;
+    }>
+  ) => void;
+  searchForInstallation: (overrideQuery?: string) => Promise<void>;
+  installToOpenInstallation: (
+    item: UnifiedSearchItem,
+    preferredSource?: string
+  ) => Promise<void>;
+  installSpecificContentVersion: (
+    item: UnifiedSearchItem,
+    projectId: string,
+    version: ModpackVersionEntry
+  ) => Promise<void>;
+  installDirectUrlToOpenInstallation: (
+    urlOrRepo: string,
+    contentType: ContentType
+  ) => Promise<void>;
+
+  // Modpack & Prism Importer
+  setModpackFilter: (
+    patch: Partial<{
+      modpackQuery: string;
+      modpackLoaderFilter: "all" | ModLoaderType;
+      modpackVersionFilter: string;
+    }>
+  ) => void;
+  searchModpacks: () => Promise<void>;
+  installModpackFromHub: (item: UnifiedSearchItem, preferredSource?: string) => Promise<void>;
+  installModpackSpecificVersion: (
+    item: UnifiedSearchItem,
+    version: ModpackVersionEntry,
+    customName?: string
+  ) => Promise<void>;
+  importModpackArchive: (filePath: string) => Promise<void>;
+  importFromPrismPaths: (instancePaths: string[]) => Promise<void>;
+
+  // Installed content management inside open Installation
+  refreshInstalledContent: () => Promise<void>;
+  toggleInstalledItem: (itemId: string, enabled: boolean) => Promise<void>;
+  deleteInstalledItem: (itemId: string) => Promise<void>;
+  importFilesToInstallation: (paths: string[], contentType?: ContentType) => Promise<void>;
+  checkForUpdates: () => Promise<void>;
+  updateAllContent: () => Promise<void>;
+
+  // Accounts & Settings
+  signInWithMicrosoft: () => Promise<void>;
+  createOfflinePlayer: (username: string) => Promise<void>;
+  switchAccount: (id: string) => Promise<void>;
+  deleteAccount: (id: string) => Promise<void>;
+  reloadAccounts: () => Promise<void>;
+  updateSettings: (next: LauncherSettings) => Promise<void>;
+  refreshJavaStatuses: () => Promise<void>;
+  installJava: (major: number) => Promise<void>;
+  checkLauncherUpdate: (silent?: boolean, customRepo?: string) => Promise<void>;
+  installLauncherUpdate: () => Promise<void>;
+  openUpdateModal: () => void;
+  closeUpdateModal: () => void;
+  syncDiscordPresence: () => void;
+}
+
+let listenersBound = false;
+
+export const useLauncherStore = create<LauncherStore>((set, get) => ({
+  isBooting: true,
+  bootStage: "Initializing GoLauncher 1.0.1...",
+
+  activeSection: "installations",
+  profiles: [],
+  openInstallationId: null,
+  installationTab: "mods",
+
+  accounts: [],
+  settings: null,
+  mcVersions: [],
+  includeSnapshots: false,
+  javaStatuses: [],
+
+  installedItems: [],
+  checkingUpdates: false,
+
+  launcherVersion: "1.0.1",
+  launcherUpdate: null,
+  checkingLauncherUpdate: false,
+  installingLauncherUpdate: false,
+  updateModalOpen: false,
+
+  addQuery: "",
+  addContentType: "mod",
+  addSourceFilter: "all",
+  strictVersionFilter: true,
+  addResults: [],
+  addLoading: false,
+  installingIds: {},
+
+  modpackQuery: "",
+  modpackLoaderFilter: "all",
+  modpackVersionFilter: "",
+  modpackResults: [],
+  modpackLoading: false,
+
+  isSigningInMicrosoft: false,
+  activeDownload: null,
+  loadingModal: null,
+  launchingProfileId: null,
+  runningProfileId: null,
+  logs: [],
+  lastCrash: null,
+  toast: null,
+
+  setActiveSection: (section) => {
+    set({ activeSection: section });
+    get().syncDiscordPresence();
+  },
+
+  openInstallation: async (id, initialTab = "mods") => {
+    set({
+      activeSection: "installations",
+      openInstallationId: id,
+      installationTab: initialTab,
+      installedItems: [],
+    });
+    get().syncDiscordPresence();
+    await get().refreshInstalledContent();
+    if (initialTab === "add-content") {
+      await get().searchForInstallation();
+    }
+  },
+
+  closeInstallation: () => {
+    set({ openInstallationId: null });
+    get().syncDiscordPresence();
+  },
+
+  setInstallationTab: (tab, addType) => {
+    set((s) => ({
+      installationTab: tab,
+      addContentType: addType ?? s.addContentType,
+    }));
+    get().syncDiscordPresence();
+  },
+
+  minimizeLoadingModal: () => {
+    set((s) =>
+      s.loadingModal ? { loadingModal: { ...s.loadingModal, minimized: true } } : {}
+    );
+  },
+
+  restoreLoadingModal: () => {
+    set((s) =>
+      s.loadingModal
+        ? { loadingModal: { ...s.loadingModal, minimized: false } }
+        : s.activeDownload
+        ? { loadingModal: { profileId: s.openInstallationId, mode: "install", minimized: false } }
+        : {}
+    );
+  },
+
+  showToast: (message, type = "info") => {
+    set({ toast: { message, type } });
+    setTimeout(() => {
+      if (get().toast?.message === message) {
+        set({ toast: null });
+      }
+    }, 4500);
+  },
+
+  clearCrash: () => set({ lastCrash: null }),
+  clearLogs: () => set({ logs: [] }),
+
+  setIncludeSnapshots: async (include) => {
+    set({ includeSnapshots: include });
+    try {
+      const mcVersions = await invoke<MinecraftVersionEntry[]>("get_minecraft_versions", {
+        includeSnapshots: include,
+      });
+      set({ mcVersions });
+    } catch {
+      // ignore
+    }
+  },
+
+  initApp: async () => {
+    set({ isBooting: true, bootStage: "Loading installations & accounts..." });
+
+    if (!listenersBound) {
+      listenersBound = true;
+
+      listen<DownloadProgressEvent>("download-progress", (ev) => {
+        const payload = ev.payload;
+        if (payload.finished && !payload.error) {
+          set({ activeDownload: payload });
+          setTimeout(() => {
+            if (
+              get().activeDownload?.taskId === payload.taskId &&
+              get().activeDownload?.finished
+            ) {
+              set({ activeDownload: null });
+            }
+          }, 1500);
+        } else {
+          set({ activeDownload: payload });
+        }
+      });
+
+      listen<GameLogEvent>("game-log", (ev) => {
+        set((s) => ({
+          logs:
+            s.logs.length > 600
+              ? [...s.logs.slice(-500), ev.payload]
+              : [...s.logs, ev.payload],
+        }));
+      });
+
+      listen<{ profileId: string; status: string; exitCode?: number }>("game-status", (ev) => {
+        if (ev.payload.status === "running") {
+          set({
+            runningProfileId: ev.payload.profileId,
+            launchingProfileId: null,
+            loadingModal: null,
+          });
+        } else {
+          set({ runningProfileId: null, launchingProfileId: null });
+          // Refresh profiles so accumulated playtime updates immediately!
+          invoke<GameProfile[]>("list_profiles")
+            .then((profiles) => set({ profiles }))
+            .catch(() => {});
+        }
+      });
+
+      listen<CrashReportAdvice>("game-crash", (ev) => {
+        const crashedId = ev.payload.profileId;
+        set({ loadingModal: null, launchingProfileId: null });
+        if (get().openInstallationId === crashedId) {
+          set({ lastCrash: ev.payload, installationTab: "logs" });
+        } else {
+          set({ lastCrash: ev.payload, activeSection: "console" });
+        }
+      });
+
+      try {
+        await getCurrentWebview().onDragDropEvent(async (event) => {
+          if (event.payload.type === "drop" && event.payload.paths.length > 0) {
+            const valid = event.payload.paths.filter((p) => {
+              const low = p.toLowerCase();
+              return low.endsWith(".jar") || low.endsWith(".zip") || low.endsWith(".mrpack");
+            });
+            if (valid.length === 0) return;
+
+            const openId = get().openInstallationId;
+            if (openId && get().activeSection === "installations") {
+              await get().importFilesToInstallation(valid);
+            } else if (valid[0].toLowerCase().endsWith(".mrpack")) {
+              await get().importModpackArchive(valid[0]);
+            } else {
+              get().showToast(
+                "Open an Installation first to drop .jar / .zip files, or drop a .mrpack to create a new Installation.",
+                "info"
+              );
+            }
+          }
+        });
+      } catch {
+        // ignore outside webview
+      }
+    }
+
+    try {
+      // Fast critical DB queries (<10ms); Java probing & Mojang manifest run non-blocking in background!
+      const [settings, profiles, accounts] = await Promise.all([
+        invoke<LauncherSettings>("get_settings"),
+        invoke<GameProfile[]>("list_profiles"),
+        invoke<PlayerAccount[]>("list_accounts"),
+      ]);
+
+      set({ settings, profiles, accounts, isBooting: false });
+      get().syncDiscordPresence();
+
+      invoke<JavaRuntimeStatus[]>("get_java_statuses")
+        .then((javaStatuses) => set({ javaStatuses }))
+        .catch(() => {});
+
+      invoke<MinecraftVersionEntry[]>("get_minecraft_versions", { includeSnapshots: false })
+        .then((mcVersions) => set({ mcVersions }))
+        .catch(() => {});
+
+      invoke<string>("get_launcher_version")
+        .then((v) => set({ launcherVersion: v }))
+        .catch(() => {});
+
+      get().checkLauncherUpdate(true);
+    } catch (err) {
+      set({ isBooting: false });
+      get().showToast(`Failed to initialize launcher: ${String(err)}`, "error");
+    }
+  },
+
+  createInstallation: async (
+    name,
+    gameVersion,
+    loader,
+    loaderVersion,
+    icon,
+    memoryMb,
+    preDownloadNow = true
+  ) => {
+    try {
+      const created = await invoke<GameProfile>("create_profile", {
+        name,
+        gameVersion,
+        loader,
+        loaderVersion,
+        presetTag: null,
+        icon,
+        memoryMb,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      await get().openInstallation(created.id, "mods");
+
+      if (preDownloadNow) {
+        await get().prepareInstallationFiles(created.id);
+      } else {
+        get().showToast(`Created installation "${created.name}"`, "success");
+      }
+      return created;
+    } catch (err) {
+      get().showToast(String(err), "error");
+      return null;
+    }
+  },
+
+  prepareInstallationFiles: async (profileId) => {
+    set({
+      loadingModal: { profileId, mode: "install", minimized: false },
+    });
+    try {
+      await invoke("prepare_installation", { profileId });
+      set({ loadingModal: null });
+      get().showToast("Installation files downloaded and ready to play!", "success");
+    } catch (err) {
+      set({ loadingModal: null });
+      get().showToast(`Download failed: ${String(err)}`, "error");
+    }
+  },
+
+  updateInstallation: async (
+    id,
+    name,
+    gameVersion,
+    loader,
+    loaderVersion,
+    icon,
+    memoryMb,
+    jvmArgs,
+    javaPath
+  ) => {
+    try {
+      await invoke<GameProfile>("update_profile", {
+        id,
+        name,
+        gameVersion,
+        loader,
+        loaderVersion,
+        icon,
+        memoryMb,
+        jvmArgs,
+        javaPath,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      get().showToast("Installation settings saved", "success");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  deleteInstallation: async (id) => {
+    try {
+      await invoke("delete_profile", { id });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set((s) => ({
+        profiles,
+        openInstallationId: s.openInstallationId === id ? null : s.openInstallationId,
+      }));
+      get().showToast("Installation deleted", "info");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  duplicateInstallation: async (id) => {
+    try {
+      const cloned = await invoke<GameProfile>("duplicate_profile", {
+        profileId: id,
+        customName: null,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      get().showToast(`Duplicated as "${cloned.name}"!`, "success");
+    } catch (err) {
+      get().showToast(`Duplicate failed: ${String(err)}`, "error");
+    }
+  },
+
+  exportInstallation: async (id, destPath) => {
+    try {
+      get().showToast("Exporting installation archive...", "info");
+      await invoke("export_profile_archive", {
+        profileId: id,
+        destPath,
+      });
+      get().showToast("Installation exported successfully!", "success");
+    } catch (err) {
+      get().showToast(`Export failed: ${String(err)}`, "error");
+    }
+  },
+
+  reorderInstallations: async (orderedIds) => {
+    // Optimistically update local order first for zero-lag drag & drop
+    const current = get().profiles;
+    const byId = new Map(current.map((p) => [p.id, p]));
+    const reordered: GameProfile[] = [];
+    orderedIds.forEach((id, idx) => {
+      const found = byId.get(id);
+      if (found) {
+        reordered.push({ ...found, sortOrder: idx });
+        byId.delete(id);
+      }
+    });
+    byId.forEach((rest) => reordered.push(rest));
+    set({ profiles: reordered });
+
+    try {
+      await invoke("reorder_installations", { orderedIds });
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  openFolder: async (profileId, subfolder) => {
+    await invoke("open_profile_folder", {
+      profileId,
+      subfolder: subfolder ?? null,
+    });
+  },
+
+  launchInstallation: async (profileId, quickPlay) => {
+    set({
+      launchingProfileId: profileId,
+      loadingModal: { profileId, mode: "launch", minimized: false },
+      lastCrash: null,
+      logs: [],
+    });
+    try {
+      await invoke("launch_game", {
+        profileId,
+        quickPlay: quickPlay ?? null,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, loadingModal: null });
+      get().showToast("Minecraft started!", "success");
+    } catch (err) {
+      set({ launchingProfileId: null, loadingModal: null });
+      get().showToast(`Launch failed: ${String(err)}`, "error");
+    }
+  },
+
+  stopRunningGame: async (profileId) => {
+    try {
+      await invoke("kill_running_game", { profileId });
+      set({ runningProfileId: null, launchingProfileId: null });
+      get().showToast("Stopped Minecraft process", "info");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  setAddFilter: (patch) => set((s) => ({ ...s, ...patch })),
+
+  searchForInstallation: async (overrideQuery) => {
+    const state = get();
+    const profile = state.profiles.find((p) => p.id === state.openInstallationId);
+    if (!profile) return;
+
+    const query = overrideQuery !== undefined ? overrideQuery : state.addQuery;
+    if (overrideQuery !== undefined) {
+      set({ addQuery: overrideQuery });
+    }
+
+    set({ addLoading: true });
+    try {
+      const results = await invoke<UnifiedSearchItem[]>("search_hub", {
+        query,
+        contentType: state.addContentType,
+        gameVersion: state.strictVersionFilter ? profile.gameVersion : null,
+        loader:
+          state.strictVersionFilter && state.addContentType === "mod"
+            ? profile.loader
+            : null,
+        sourceFilter: state.addSourceFilter,
+      });
+      set({ addResults: results, addLoading: false });
+    } catch (err) {
+      set({ addLoading: false });
+      get().showToast(`Search failed: ${String(err)}`, "error");
+    }
+  },
+
+  installToOpenInstallation: async (item, preferredSource) => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+
+    const chosen =
+      item.sources.find((s) => s.source === preferredSource) ?? item.sources[0];
+    if (!chosen) return;
+
+    const fallbacks: [string, string][] = item.sources
+      .filter((s) => s.source !== chosen.source)
+      .map((s) => [s.source, s.projectId]);
+
+    set((s) => ({
+      installingIds: { ...s.installingIds, [item.unifiedId]: true },
+    }));
+
+    try {
+      await invoke<InstalledContent[]>("install_hub_item", {
+        profileId: pid,
+        source: chosen.source,
+        projectId: chosen.projectId,
+        fallbackSources: fallbacks,
+        contentType: item.contentType,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      await get().refreshInstalledContent();
+      get().showToast(`Installed "${item.title}"`, "success");
+    } catch (err) {
+      get().showToast(`Install failed: ${String(err)}`, "error");
+    } finally {
+      set((s) => {
+        const next = { ...s.installingIds };
+        delete next[item.unifiedId];
+        return { installingIds: next };
+      });
+    }
+  },
+
+  installSpecificContentVersion: async (item, projectId, version) => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+
+    set((s) => ({
+      installingIds: { ...s.installingIds, [item.unifiedId]: true },
+    }));
+
+    try {
+      await invoke<InstalledContent>("install_specific_content_file", {
+        profileId: pid,
+        contentType: item.contentType,
+        source: version.source,
+        projectId,
+        versionId: version.versionId,
+        versionName: version.versionNumber,
+        title: item.title,
+        fileName: version.fileName,
+        downloadUrl: version.downloadUrl,
+        sha512: version.sha512 ?? null,
+        iconUrl: item.iconUrl ?? null,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      await get().refreshInstalledContent();
+      get().showToast(
+        `Installed "${item.title}" (${version.versionNumber})!`,
+        "success"
+      );
+    } finally {
+      set((s) => {
+        const next = { ...s.installingIds };
+        delete next[item.unifiedId];
+        return { installingIds: next };
+      });
+    }
+  },
+
+  installDirectUrlToOpenInstallation: async (urlOrRepo, contentType) => {
+    const pid = get().openInstallationId;
+    if (!pid || !urlOrRepo.trim()) return;
+    try {
+      await invoke<InstalledContent[]>("install_hub_item", {
+        profileId: pid,
+        source: "github",
+        projectId: urlOrRepo.trim(),
+        fallbackSources: [],
+        contentType,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      await get().refreshInstalledContent();
+      get().showToast("Installed from URL / GitHub!", "success");
+    } catch (err) {
+      get().showToast(`URL install failed: ${String(err)}`, "error");
+    }
+  },
+
+  setModpackFilter: (patch) => set((s) => ({ ...s, ...patch })),
+
+  searchModpacks: async () => {
+    const state = get();
+    set({ modpackLoading: true });
+    try {
+      const results = await invoke<UnifiedSearchItem[]>("search_hub", {
+        query: state.modpackQuery,
+        contentType: "modpack",
+        gameVersion: state.modpackVersionFilter || null,
+        loader: state.modpackLoaderFilter === "all" ? null : state.modpackLoaderFilter,
+        sourceFilter: "all",
+      });
+      set({ modpackResults: results, modpackLoading: false });
+    } catch (err) {
+      set({ modpackLoading: false });
+      get().showToast(`Modpack search failed: ${String(err)}`, "error");
+    }
+  },
+
+  installModpackSpecificVersion: async (item, version, customName) => {
+    set((s) => ({
+      installingIds: { ...s.installingIds, [item.unifiedId]: true },
+      loadingModal: { profileId: null, mode: "install", minimized: false },
+    }));
+
+    try {
+      const created = await invoke<GameProfile>("install_specific_modpack_version", {
+        title: item.title,
+        fileName: version.fileName,
+        downloadUrl: version.downloadUrl,
+        sha512: version.sha512 ?? null,
+        iconUrl: item.iconUrl ?? null,
+        customName: customName?.trim() || null,
+      });
+
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, activeSection: "installations", loadingModal: null });
+      await get().openInstallation(created.id, "mods");
+      get().showToast(
+        `Installed "${created.name}" (${created.gameVersion})!`,
+        "success"
+      );
+    } catch (err) {
+      set({ loadingModal: null });
+      get().showToast(`Modpack install failed: ${String(err)}`, "error");
+    } finally {
+      set((s) => {
+        const next = { ...s.installingIds };
+        delete next[item.unifiedId];
+        return { installingIds: next };
+      });
+    }
+  },
+
+  installModpackFromHub: async (item, preferredSource) => {
+    const chosen =
+      item.sources.find((s) => s.source === preferredSource) ?? item.sources[0];
+    if (!chosen) return;
+
+    const fallbacks: [string, string][] = item.sources
+      .filter((s) => s.source !== chosen.source)
+      .map((s) => [s.source, s.projectId]);
+
+    set((s) => ({
+      installingIds: { ...s.installingIds, [item.unifiedId]: true },
+      loadingModal: { profileId: null, mode: "install", minimized: false },
+    }));
+
+    try {
+      const state = get();
+      const created = await invoke<GameProfile>("install_modpack_hub_item", {
+        source: chosen.source,
+        projectId: chosen.projectId,
+        fallbackSources: fallbacks,
+        gameVersion: state.modpackVersionFilter || null,
+        loader: state.modpackLoaderFilter === "all" ? null : state.modpackLoaderFilter,
+        iconUrl: item.iconUrl ?? null,
+      });
+
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, activeSection: "installations", loadingModal: null });
+      await get().openInstallation(created.id, "mods");
+      get().showToast(`Installed Modpack "${created.name}" (${created.gameVersion})!`, "success");
+    } catch (err) {
+      set({ loadingModal: null });
+      get().showToast(`Modpack install failed: ${String(err)}`, "error");
+    } finally {
+      set((s) => {
+        const next = { ...s.installingIds };
+        delete next[item.unifiedId];
+        return { installingIds: next };
+      });
+    }
+  },
+
+  importFromPrismPaths: async (instancePaths) => {
+    if (instancePaths.length === 0) return;
+    set({ loadingModal: { profileId: null, mode: "install", minimized: false } });
+    try {
+      const imported = await invoke<GameProfile[]>("import_prism_instances", {
+        instancePaths,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, activeSection: "installations", loadingModal: null });
+      if (imported[0]) {
+        await get().openInstallation(imported[0].id, "mods");
+      }
+      get().showToast(`Imported ${imported.length} Prism Launcher instance(s)!`, "success");
+    } catch (err) {
+      set({ loadingModal: null });
+      get().showToast(`Prism import failed: ${String(err)}`, "error");
+    }
+  },
+
+  importModpackArchive: async (filePath) => {
+    set({ loadingModal: { profileId: null, mode: "install", minimized: false } });
+    try {
+      const created = await invoke<GameProfile>("import_modpack_file", {
+        filePath,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, loadingModal: null });
+      await get().openInstallation(created.id, "mods");
+      get().showToast(`Imported "${created.name}"!`, "success");
+    } catch (err) {
+      set({ loadingModal: null });
+      get().showToast(`Modpack import failed: ${String(err)}`, "error");
+    }
+  },
+
+  refreshInstalledContent: async () => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+    try {
+      const items = await invoke<InstalledContent[]>("list_profile_content", {
+        profileId: pid,
+      });
+      set({ installedItems: items });
+    } catch {
+      // ignore
+    }
+  },
+
+  toggleInstalledItem: async (itemId, enabled) => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+    try {
+      await invoke("toggle_profile_content", {
+        profileId: pid,
+        itemId,
+        enabled,
+      });
+      await get().refreshInstalledContent();
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  deleteInstalledItem: async (itemId) => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+    try {
+      await invoke("delete_profile_content", {
+        profileId: pid,
+        itemId,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      await get().refreshInstalledContent();
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  importFilesToInstallation: async (paths, contentType) => {
+    const pid = get().openInstallationId;
+    if (!pid || paths.length === 0) return;
+    try {
+      get().showToast(`Importing ${paths.length} file(s)...`, "info");
+      await invoke("import_files_to_profile", {
+        profileId: pid,
+        filePaths: paths,
+        contentType: contentType ?? null,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      await get().refreshInstalledContent();
+      get().showToast("Files imported successfully!", "success");
+    } catch (err) {
+      get().showToast(`Import failed: ${String(err)}`, "error");
+    }
+  },
+
+  checkForUpdates: async () => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+    set({ checkingUpdates: true });
+    try {
+      const checked = await invoke<InstalledContent[]>("check_updates", {
+        profileId: pid,
+      });
+      const count = checked.filter((i) => i.hasUpdate).length;
+      set({ installedItems: checked, checkingUpdates: false });
+      get().showToast(
+        count > 0 ? `${count} update(s) available` : "All installed content is up to date",
+        count > 0 ? "info" : "success"
+      );
+    } catch (err) {
+      set({ checkingUpdates: false });
+      get().showToast(String(err), "error");
+    }
+  },
+
+  updateAllContent: async () => {
+    const pid = get().openInstallationId;
+    if (!pid) return;
+    set({ checkingUpdates: true });
+    try {
+      const updatedCount = await invoke<number>("update_all_content", {
+        profileId: pid,
+      });
+      await get().refreshInstalledContent();
+      set({ checkingUpdates: false });
+      get().showToast(`Updated ${updatedCount} item(s)!`, "success");
+    } catch (err) {
+      set({ checkingUpdates: false });
+      get().showToast(String(err), "error");
+    }
+  },
+
+  signInWithMicrosoft: async () => {
+    if (get().isSigningInMicrosoft) return;
+    set({ isSigningInMicrosoft: true });
+    try {
+      const acc = await invoke<PlayerAccount>("login_microsoft_interactive");
+      await get().reloadAccounts();
+      get().showToast(`Signed in as "${acc.username}"!`, "success");
+    } catch (err) {
+      const msg = String(err);
+      if (!msg.toLowerCase().includes("window closed")) {
+        get().showToast(msg, "error");
+      }
+    } finally {
+      set({ isSigningInMicrosoft: false });
+    }
+  },
+
+  createOfflinePlayer: async (username) => {
+    try {
+      await invoke("add_offline_account", { username });
+      await get().reloadAccounts();
+      get().showToast(`Switched to offline account "${username}"`, "success");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  switchAccount: async (id) => {
+    await invoke("set_active_account", { id });
+    await get().reloadAccounts();
+  },
+
+  deleteAccount: async (id) => {
+    await invoke("remove_account", { id });
+    await get().reloadAccounts();
+  },
+
+  reloadAccounts: async () => {
+    const accounts = await invoke<PlayerAccount[]>("list_accounts");
+    set({ accounts });
+  },
+
+  updateSettings: async (next) => {
+    try {
+      await invoke("save_settings", { settings: next });
+      set({ settings: next });
+      get().showToast("Settings saved!", "success");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  refreshJavaStatuses: async () => {
+    const javaStatuses = await invoke<JavaRuntimeStatus[]>("get_java_statuses");
+    set({ javaStatuses });
+  },
+
+  installJava: async (major) => {
+    try {
+      await invoke("install_java_version", { major });
+      await get().refreshJavaStatuses();
+      get().showToast(`Java ${major} installed!`, "success");
+    } catch (err) {
+      get().showToast(`Java ${major} install failed: ${String(err)}`, "error");
+    }
+  },
+
+  openUpdateModal: () => set({ updateModalOpen: true }),
+  closeUpdateModal: () => set({ updateModalOpen: false }),
+
+  syncDiscordPresence: () => {
+    const s = get();
+    let details = "In GoLauncher";
+    let statusLine = `Browsing Installations (${s.profiles.length} profiles)`;
+    let iconUrl: string | null = null;
+
+    if (s.activeSection === "installations") {
+      const openProf = s.profiles.find((p) => p.id === s.openInstallationId);
+      if (openProf) {
+        iconUrl = openProf.icon ?? null;
+        const loaderTag = openProf.loader.toUpperCase();
+        switch (s.installationTab) {
+          case "mods":
+            details = `Managing ${openProf.name}`;
+            statusLine = `Configuring Mods (${openProf.modCount}) • MC ${openProf.gameVersion} (${loaderTag})`;
+            break;
+          case "add-content":
+            details = `Browsing Mods & Add-ons`;
+            statusLine = `For ${openProf.name} • MC ${openProf.gameVersion} (${loaderTag})`;
+            break;
+          case "resourcepacks":
+            details = `Managing ${openProf.name}`;
+            statusLine = `Customizing Resource Packs • MC ${openProf.gameVersion}`;
+            break;
+          case "shaders":
+            details = `Managing ${openProf.name}`;
+            statusLine = `Configuring Shaders • MC ${openProf.gameVersion}`;
+            break;
+          case "worlds":
+            details = `Managing ${openProf.name}`;
+            statusLine = `Worlds & Multiplayer Servers • MC ${openProf.gameVersion}`;
+            break;
+          case "screenshots":
+            details = `Managing ${openProf.name}`;
+            statusLine = `Viewing Screenshots • MC ${openProf.gameVersion}`;
+            break;
+          case "instance-settings":
+            details = `Tuning ${openProf.name}`;
+            statusLine = `RAM & Java Options • MC ${openProf.gameVersion}`;
+            break;
+          case "logs":
+            details = `Inspecting ${openProf.name}`;
+            statusLine = `Viewing Instance Logs`;
+            break;
+        }
+      }
+    } else if (s.activeSection === "modpacks") {
+      details = "Browsing Modpacks";
+      statusLine = s.modpackQuery.trim()
+        ? `Searching "${s.modpackQuery.trim()}" on Modrinth & CurseForge`
+        : "Exploring Modrinth & CurseForge Hub";
+    } else if (s.activeSection === "console") {
+      details = "In GoLauncher";
+      statusLine = "Inspecting Live Console & Crash Analyzer";
+    } else if (s.activeSection === "settings") {
+      details = "In GoLauncher";
+      statusLine = "Configuring Options & Player Accounts";
+    }
+
+    invoke("update_discord_presence", {
+      details,
+      statusLine,
+      iconUrl,
+    }).catch(() => {});
+  },
+
+  checkLauncherUpdate: async (silent = false, customRepo) => {
+    if (get().checkingLauncherUpdate) return;
+    set({ checkingLauncherUpdate: true });
+    try {
+      const info = await invoke<LauncherUpdateInfo>("check_launcher_update", {
+        repo: customRepo?.trim() || null,
+      });
+      set({
+        launcherUpdate: info,
+        launcherVersion: info.currentVersion || get().launcherVersion,
+        checkingLauncherUpdate: false,
+        updateModalOpen: info.hasUpdate ? true : get().updateModalOpen,
+      });
+      if (info.hasUpdate) {
+        get().showToast(
+          `GoLauncher v${info.latestVersion} is ready to install!`,
+          "info"
+        );
+      } else if (!silent) {
+        get().showToast(
+          `GoLauncher v${info.currentVersion} is up to date!`,
+          "success"
+        );
+      }
+    } catch (err) {
+      set({ checkingLauncherUpdate: false });
+      if (!silent) {
+        get().showToast(`Update check failed: ${String(err)}`, "error");
+      }
+    }
+  },
+
+  installLauncherUpdate: async () => {
+    const info = get().launcherUpdate;
+    if (!info || !info.downloadUrl || !info.assetName) {
+      get().showToast(
+        "No Windows installer (.exe / .msi) attached to this GitHub Release yet.",
+        "error"
+      );
+      return;
+    }
+    if (get().installingLauncherUpdate) return;
+    set({ installingLauncherUpdate: true });
+    try {
+      get().showToast(`Downloading ${info.assetName}...`, "info");
+      await invoke("install_launcher_update", {
+        downloadUrl: info.downloadUrl,
+        assetName: info.assetName,
+      });
+    } catch (err) {
+      set({ installingLauncherUpdate: false });
+      get().showToast(`Auto-update failed: ${String(err)}`, "error");
+    }
+  },
+}));

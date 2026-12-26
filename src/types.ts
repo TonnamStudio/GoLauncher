@@ -1,0 +1,229 @@
+export type ModLoaderType = "vanilla" | "fabric" | "quilt" | "neoforge" | "forge";
+
+export type ContentType = "mod" | "modpack" | "resourcepack" | "shader" | "world" | "datapack";
+
+export interface GameProfile {
+  id: string;
+  name: string;
+  slug: string;
+  gameVersion: string;
+  loader: ModLoaderType;
+  loaderVersion?: string | null;
+  presetTag?: string | null;
+  icon?: string | null;
+  memoryMb: number;
+  jvmArgs?: string | null;
+  javaPath?: string | null;
+  lastPlayed?: string | null;
+  createdAt: string;
+  playtimeSeconds: number;
+  sortOrder: number;
+  modCount: number;
+}
+
+export interface PlayerAccount {
+  id: string;
+  username: string;
+  uuid: string;
+  accountType: "microsoft" | "offline";
+  accessToken?: string | null;
+  refreshToken?: string | null;
+  expiresAt?: number | null;
+  skinUrl?: string | null;
+  isActive: boolean;
+}
+
+export interface InstalledContent {
+  id: string;
+  profileId: string;
+  contentType: ContentType;
+  name: string;
+  fileName: string;
+  versionName: string;
+  source: "modrinth" | "curseforge" | "github" | "local" | "unknown";
+  sourceProjectId?: string | null;
+  sourceVersionId?: string | null;
+  sha512?: string | null;
+  murmur2?: number | null;
+  iconUrl?: string | null;
+  author?: string | null;
+  modifiedAt?: string | null;
+  enabled: boolean;
+  hasUpdate: boolean;
+  latestVersionId?: string | null;
+  latestVersionName?: string | null;
+  latestSource?: string | null;
+}
+
+export interface ModpackVersionEntry {
+  versionId: string;
+  name: string;
+  versionNumber: string;
+  releaseType: "release" | "beta" | "alpha" | string;
+  gameVersions: string[];
+  loaders: string[];
+  publishedAt: string;
+  fileName: string;
+  downloadUrl: string;
+  sha512?: string | null;
+  source: string;
+}
+
+export interface ProjectGalleryImage {
+  url: string;
+  title?: string | null;
+}
+
+export interface ProjectDetailsInfo {
+  projectId: string;
+  source: string;
+  title: string;
+  author: string;
+  summary: string;
+  body: string;
+  iconUrl?: string | null;
+  webUrl?: string | null;
+  downloads: number;
+  categories: string[];
+  gallery: ProjectGalleryImage[];
+}
+
+export interface ScreenshotEntry {
+  fileName: string;
+  filePath: string;
+  dataUrl: string;
+  modifiedAt: string;
+  sizeKb: number;
+}
+
+export interface WorldSaveEntry {
+  folderName: string;
+  displayName: string;
+  iconDataUrl?: string | null;
+  modifiedAt: string;
+}
+
+export interface SavedServerEntry {
+  name: string;
+  address: string;
+}
+
+export interface QuickPlayTarget {
+  kind: "world" | "server";
+  value: string;
+}
+
+export interface PrismInstanceCandidate {
+  name: string;
+  path: string;
+  gameVersion: string;
+  loader: string;
+  loaderVersion?: string | null;
+  iconDataUrl?: string | null;
+  modCount: number;
+  memoryMb?: number | null;
+}
+
+export interface SourceMatch {
+  source: "modrinth" | "curseforge" | "github";
+  projectId: string;
+  slug: string;
+  url?: string | null;
+  downloads: number;
+  latestVersionId?: string | null;
+}
+
+export interface UnifiedSearchItem {
+  unifiedId: string;
+  title: string;
+  slug: string;
+  author: string;
+  description: string;
+  iconUrl?: string | null;
+  contentType: ContentType;
+  totalDownloads: number;
+  categories: string[];
+  loaders: string[];
+  gameVersions: string[];
+  sources: SourceMatch[];
+  primarySource: string;
+  updatedAt?: string | null;
+}
+
+export interface LauncherSettings {
+  defaultMemoryMb: number;
+  maxConcurrentDownloads: number;
+  curseforgeApiKey: string;
+  microsoftClientId: string;
+  closeOnLaunch: boolean;
+  autoInstallDependencies: boolean;
+  enableDiscordRpc: boolean;
+  discordClientId: string;
+  customJvmArgs: string;
+  dataDir: string;
+  totalSystemMemoryMb: number;
+}
+
+export interface DownloadProgressEvent {
+  taskId: string;
+  title: string;
+  stage: string;
+  completed: number;
+  total: number;
+  percent: number;
+  speedMbps: number;
+  finished: boolean;
+  error?: string | null;
+}
+
+export interface GameLogEvent {
+  profileId: string;
+  timestamp: string;
+  level: string;
+  line: string;
+}
+
+export interface CrashReportAdvice {
+  profileId: string;
+  exitCode: number;
+  summary: string;
+  detail: string;
+  suggestedModQuery?: string | null;
+  suggestedAction?: string | null;
+}
+
+export interface MinecraftVersionEntry {
+  id: string;
+  versionType: string;
+  releaseTime: string;
+}
+
+export interface MicrosoftDeviceCodeInfo {
+  userCode: string;
+  verificationUri: string;
+  deviceCode: string;
+  interval: number;
+  expiresIn: number;
+}
+
+export interface JavaRuntimeStatus {
+  major: number;
+  installed: boolean;
+  path?: string | null;
+  versionString?: string | null;
+}
+
+export interface LauncherUpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseTitle: string;
+  releaseNotes: string;
+  publishedAt: string;
+  htmlUrl: string;
+  downloadUrl?: string | null;
+  assetName?: string | null;
+  repo: string;
+}
+
+
