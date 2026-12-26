@@ -283,18 +283,34 @@ pub async fn download_and_run_launcher_update(
     .await?;
 
     if safe_name.to_lowercase().ends_with(".msi") {
-        Command::new("msiexec")
-            .arg("/i")
-            .arg(&installer_path)
-            .spawn()?;
-    } else {
-        // Spawn a brief delayed launcher via cmd so GoLauncher exits cleanly BEFORE NSIS checks running files,
-        // then NSIS runs hands-free in Passive + Update + Auto-Restart mode (`/P /UPDATE /R`)!
-        let mut cmd = Command::new("cmd");
-        let quoted_path = format!("\"{}\"", installer_path.to_string_lossy());
+        let mut cmd = Command::new("powershell");
+        cmd.env("GL_UPDATER_MSI", &installer_path);
         cmd.args([
-            "/C",
-            &format!("ping -n 2 127.0.0.1 >nul & start \"\" {quoted_path} /P /UPDATE /R"),
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "Start-Sleep -Milliseconds 900; Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i',$env:GL_UPDATER_MSI",
+        ]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        cmd.spawn()?;
+    } else {
+        // Pass installer path via environment variable to PowerShell `Start-Process` so Rust's
+        // argv quote-escaping never collides with `cmd.exe` `start ""`, even on paths with spaces!
+        let mut cmd = Command::new("powershell");
+        cmd.env("GL_UPDATER_EXE", &installer_path);
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            "Start-Sleep -Milliseconds 900; Start-Process -FilePath $env:GL_UPDATER_EXE -ArgumentList '/P','/UPDATE','/R'",
         ]);
         #[cfg(target_os = "windows")]
         {
@@ -307,7 +323,7 @@ pub async fn download_and_run_launcher_update(
     // Exit GoLauncher cleanly right away so the passive updater can replace `go-launcher.exe` and auto-restart it
     let app_clone = app.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
         app_clone.exit(0);
     });
 
