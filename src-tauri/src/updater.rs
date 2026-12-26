@@ -74,7 +74,9 @@ async fn check_repo_version_json(
     if !resp.status().is_success() {
         return None;
     }
-    let manifest: RepoVersionManifest = resp.json().await.ok()?;
+    let body_text = resp.text().await.ok()?;
+    let clean_json = body_text.trim_start_matches('\u{feff}').trim();
+    let manifest: RepoVersionManifest = serde_json::from_str(clean_json).ok()?;
     let clean_latest = manifest
         .version
         .trim()

@@ -19,7 +19,9 @@ $manifest = [ordered]@{
     assetName    = $setupName
     installerUrl = "https://github.com/TonnamStudio/GoLauncher/raw/main/installer/$setupName"
 }
-$manifest | ConvertTo-Json -Depth 4 | Set-Content "$SourceDir\version.json" -Encoding UTF8
+$jsonText = $manifest | ConvertTo-Json -Depth 4
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText("$SourceDir\version.json", $jsonText, $utf8NoBom)
 
 # Remove accidental raw Cargo target files in Github\GoLauncher while preserving .git, LICENSE, .gitattributes
 Get-ChildItem -Force $GithubDir | Where-Object {
