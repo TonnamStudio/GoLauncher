@@ -1130,6 +1130,14 @@ pub fn run() {
         }
     }
 
+    let http = reqwest::Client::builder()
+        .user_agent("TonnamStudio/GoLauncher/1.0.2 (https://github.com/TonnamStudio/GoLauncher)")
+        .pool_max_idle_per_host(64)
+        .tcp_nodelay(true)
+        .connect_timeout(Duration::from_secs(12))
+        .build()
+        .expect("Failed to create HTTP client");
+
     let initial_settings = db.get_settings().ok();
     let discord = Arc::new(DiscordRpcManager::start(
         initial_settings
@@ -1140,15 +1148,8 @@ pub fn run() {
             .as_ref()
             .map(|s| s.discord_client_id.clone())
             .unwrap_or_default(),
+        http.clone(),
     ));
-
-    let http = reqwest::Client::builder()
-        .user_agent("TonnamStudio/GoLauncher/1.0.1 (https://github.com/TonnamStudio/GoLauncher)")
-        .pool_max_idle_per_host(64)
-        .tcp_nodelay(true)
-        .connect_timeout(Duration::from_secs(12))
-        .build()
-        .expect("Failed to create HTTP client");
 
     let app_state = Arc::new(AppState {
         paths,
@@ -1219,7 +1220,7 @@ pub fn run() {
             install_launcher_update,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GoLauncher 1.0.1");
+        .expect("error while running GoLauncher 1.0.2");
 }
 
 #[cfg(test)]
@@ -1315,12 +1316,12 @@ mod tests {
     #[test]
     fn test_github_updater_semver_comparison() {
         use crate::updater::{current_launcher_version, is_newer_version, parse_semver_tuple};
-        assert_eq!(current_launcher_version(), "1.0.1");
-        assert_eq!(parse_semver_tuple("v1.0.2"), (1, 0, 2));
-        assert!(is_newer_version("1.0.1", "v1.0.2"));
-        assert!(is_newer_version("1.0.1", "1.1.0"));
-        assert!(!is_newer_version("1.0.1", "v1.0.1"));
-        assert!(!is_newer_version("1.0.1", "1.0.0"));
+        assert_eq!(current_launcher_version(), "1.0.2");
+        assert_eq!(parse_semver_tuple("v1.0.3"), (1, 0, 3));
+        assert!(is_newer_version("1.0.2", "v1.0.3"));
+        assert!(is_newer_version("1.0.2", "1.1.0"));
+        assert!(!is_newer_version("1.0.2", "v1.0.2"));
+        assert!(!is_newer_version("1.0.2", "1.0.1"));
     }
 
     #[test]
@@ -1331,14 +1332,22 @@ mod tests {
             state: "Browsing Installations (3)".into(),
             icon_url: None,
         };
-        let idle_payload = build_activity_payload(1700000000, &ui, None);
+        let idle_payload = build_activity_payload(1700000000, &ui, None, false, false);
         assert_eq!(
             idle_payload.pointer("/args/activity/name").and_then(|v| v.as_str()),
             Some("GoLauncher")
         );
         assert_eq!(
-            idle_payload.pointer("/args/activity/details").and_then(|v| v.as_str()),
-            Some("In GoLauncher")
+            idle_payload
+                .pointer("/args/activity/assets/large_image")
+                .and_then(|v| v.as_str()),
+            Some("grass")
+        );
+        assert_eq!(
+            idle_payload
+                .pointer("/args/activity/buttons/0/label")
+                .and_then(|v| v.as_str()),
+            Some("Download GoLauncher")
         );
 
         let game = GamePresenceState {
@@ -1350,7 +1359,7 @@ mod tests {
             sub_status: "Multiplayer (play.example.net)".into(),
             started_unix: 1700000500,
         };
-        let game_payload = build_activity_payload(1700000000, &ui, Some(&game));
+        let game_payload = build_activity_payload(1700000000, &ui, Some(&game), true, false);
         assert_eq!(
             game_payload.pointer("/args/activity/details").and_then(|v| v.as_str()),
             Some("Playing Cobblemon Pack")

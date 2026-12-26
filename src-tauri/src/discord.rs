@@ -1,18 +1,23 @@
 use serde_json::{json, Value};
 use std::fs::OpenOptions;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Public fallback Discord Application ID (CraftPresence-compatible) paired with Discord's
 /// `activity.name = "GoLauncher"` override so Rich Presence works out-of-the-box with zero setup.
-/// Users may also supply their own custom Discord Application Client ID in Settings.
+/// Users can also create their own "GoLauncher" app at discord.com/developers/applications and
+/// paste its Client ID in Settings for a full dedicated Discord Game Profile & Activity card!
 pub const DEFAULT_DISCORD_CLIENT_ID: &str = "450485984333660181";
 
 pub const GOLAUNCHER_PUBLIC_ICON_URL: &str =
     "https://raw.githubusercontent.com/TonnamStudio/GoLauncher/main/public/golauncher-icon.png";
+
+pub const GOLAUNCHER_GITHUB_URL: &str = "https://github.com/TonnamStudio/GoLauncher";
+pub const GOLAUNCHER_RELEASES_URL: &str = "https://github.com/TonnamStudio/GoLauncher/releases";
 
 #[derive(Debug, Clone)]
 pub struct GamePresenceState {
@@ -41,6 +46,7 @@ enum DiscordCmd {
     SetGame(GamePresenceState),
     UpdateGameSubStatus(String),
     ClearGame,
+    RefreshAssets,
 }
 
 pub struct DiscordRpcManager {
@@ -55,12 +61,52 @@ pub fn unix_now() -> i64 {
 }
 
 impl DiscordRpcManager {
-    pub fn start(initial_enabled: bool, initial_client_id: String) -> Self {
+    pub fn start(
+        initial_enabled: bool,
+        initial_client_id: String,
+        http: reqwest::Client,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<DiscordCmd>();
+        let public_icon_ready = Arc::new(AtomicBool::new(false));
+
+        // Background probe: checks whether `GOLAUNCHER_PUBLIC_ICON_URL` is publicly reachable (200 OK).
+        // Before the GitHub repo is made Public, it stays `false` so Discord uses a clean verified icon
+        // instead of a broken `[ ? ]` placeholder; as soon as the repo is Public, it flips to `true`
+        // and immediately refreshes Discord with the real green-blue `G` GoLauncher icon!
+        let icon_flag_probe = Arc::clone(&public_icon_ready);
+        let tx_probe = tx.clone();
+        thread::Builder::new()
+            .name("golauncher-discord-icon-probe".into())
+            .spawn(move || {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    rt.block_on(async move {
+                        loop {
+                            if let Ok(resp) = http.head(GOLAUNCHER_PUBLIC_ICON_URL).send().await {
+                                if resp.status().is_success() {
+                                    if !icon_flag_probe.swap(true, Ordering::SeqCst) {
+                                        let _ = tx_probe.send(DiscordCmd::RefreshAssets);
+                                    }
+                                    break;
+                                }
+                            }
+                            tokio::time::sleep(Duration::from_secs(45)).await;
+                        }
+                    });
+                }
+            })
+            .ok();
+
+        let icon_flag_worker = Arc::clone(&public_icon_ready);
         thread::Builder::new()
             .name("golauncher-discord-rpc".into())
-            .spawn(move || run_discord_worker(rx, initial_enabled, initial_client_id))
+            .spawn(move || {
+                run_discord_worker(rx, initial_enabled, initial_client_id, icon_flag_worker)
+            })
             .ok();
+
         Self {
             tx: Mutex::new(tx),
         }
@@ -100,12 +146,33 @@ impl DiscordRpcManager {
     }
 }
 
+fn is_custom_client_id(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.len() >= 15
+        && trimmed.chars().all(|c| c.is_ascii_digit())
+        && trimmed != DEFAULT_DISCORD_CLIENT_ID
+}
+
 fn effective_client_id(raw: &str) -> &str {
     let trimmed = raw.trim();
     if trimmed.len() >= 15 && trimmed.chars().all(|c| c.is_ascii_digit()) {
         trimmed
     } else {
         DEFAULT_DISCORD_CLIENT_ID
+    }
+}
+
+/// Resolves the primary GoLauncher icon key/URL so Discord NEVER renders a broken `[ ? ]` image:
+/// 1. If `GOLAUNCHER_PUBLIC_ICON_URL` is live (HTTP 200 on GitHub), use the real GoLauncher `G` PNG URL.
+/// 2. Else if the user supplied their own Discord App Client ID (with `"golauncher"` asset uploaded), use `"golauncher"`.
+/// 3. Else use `"grass"` (verified built-in asset `1100499148987449457` on the fallback Discord App).
+fn resolve_launcher_icon_asset(public_icon_ready: bool, custom_app: bool) -> &'static str {
+    if public_icon_ready {
+        GOLAUNCHER_PUBLIC_ICON_URL
+    } else if custom_app {
+        "golauncher"
+    } else {
+        "grass"
     }
 }
 
@@ -146,7 +213,6 @@ fn try_connect_discord_pipe(client_id: &str) -> Option<std::fs::File> {
             });
             if write_ipc_frame(&mut file, 0, &handshake).is_ok() {
                 if let Ok((op, body)) = read_ipc_frame(&mut file) {
-                    // OP_FRAME (1) with evt == "READY" means handshake succeeded!
                     if op == 1 {
                         let text = String::from_utf8_lossy(&body);
                         if !text.contains("\"code\":4000") {
@@ -164,9 +230,23 @@ pub fn build_activity_payload(
     launcher_started_unix: i64,
     ui: &UiPresenceState,
     game: Option<&GamePresenceState>,
+    public_icon_ready: bool,
+    custom_app: bool,
 ) -> Value {
     let pid = std::process::id();
-    let version_label = format!("GoLauncher {}", env!("CARGO_PKG_VERSION"));
+    let version_label = format!("GoLauncher v{}", env!("CARGO_PKG_VERSION"));
+    let launcher_icon = resolve_launcher_icon_asset(public_icon_ready, custom_app);
+
+    let buttons = json!([
+        {
+            "label": "Download GoLauncher",
+            "url": GOLAUNCHER_GITHUB_URL
+        },
+        {
+            "label": "Releases & Updates",
+            "url": GOLAUNCHER_RELEASES_URL
+        }
+    ]);
 
     let activity = if let Some(g) = game {
         let loader_cap = {
@@ -194,14 +274,21 @@ pub fn build_activity_payload(
         let assets = if let Some(ext_icon) = custom_https_icon {
             json!({
                 "large_image": ext_icon,
-                "large_text": format!("{} (MC {})", g.profile_name, g.game_version),
-                "small_image": GOLAUNCHER_PUBLIC_ICON_URL,
+                "large_text": format!("{} • Minecraft {} ({})", g.profile_name, g.game_version, loader_cap),
+                "small_image": launcher_icon,
                 "small_text": version_label
+            })
+        } else if !custom_app && public_icon_ready {
+            json!({
+                "large_image": launcher_icon,
+                "large_text": format!("{} — {}", version_label, g.profile_name),
+                "small_image": "grass",
+                "small_text": format!("Minecraft {} ({})", g.game_version, loader_cap)
             })
         } else {
             json!({
-                "large_image": GOLAUNCHER_PUBLIC_ICON_URL,
-                "large_text": format!("{} — {}", version_label, g.profile_name)
+                "large_image": launcher_icon,
+                "large_text": format!("{} — {} (MC {})", version_label, g.profile_name, g.game_version)
             })
         };
 
@@ -213,7 +300,8 @@ pub fn build_activity_payload(
             "timestamps": {
                 "start": g.started_unix
             },
-            "assets": assets
+            "assets": assets,
+            "buttons": buttons
         })
     } else {
         let custom_https_icon = ui
@@ -225,12 +313,19 @@ pub fn build_activity_payload(
             json!({
                 "large_image": ext_icon,
                 "large_text": ui.details,
-                "small_image": GOLAUNCHER_PUBLIC_ICON_URL,
+                "small_image": launcher_icon,
                 "small_text": version_label
+            })
+        } else if !custom_app && public_icon_ready {
+            json!({
+                "large_image": launcher_icon,
+                "large_text": format!("{} — Unified Minecraft Launcher", version_label),
+                "small_image": "grass",
+                "small_text": "Modrinth • CurseForge • GitHub"
             })
         } else {
             json!({
-                "large_image": GOLAUNCHER_PUBLIC_ICON_URL,
+                "large_image": launcher_icon,
                 "large_text": format!("{} — Unified Minecraft Launcher", version_label)
             })
         };
@@ -243,7 +338,8 @@ pub fn build_activity_payload(
             "timestamps": {
                 "start": launcher_started_unix
             },
-            "assets": assets
+            "assets": assets,
+            "buttons": buttons
         })
     };
 
@@ -268,7 +364,12 @@ fn build_clear_payload() -> Value {
     })
 }
 
-fn run_discord_worker(rx: Receiver<DiscordCmd>, mut enabled: bool, mut raw_client_id: String) {
+fn run_discord_worker(
+    rx: Receiver<DiscordCmd>,
+    mut enabled: bool,
+    mut raw_client_id: String,
+    public_icon_ready: Arc<AtomicBool>,
+) {
     let launcher_started_unix = unix_now();
     let mut ui_state = UiPresenceState {
         details: "In GoLauncher".to_string(),
@@ -282,51 +383,52 @@ fn run_discord_worker(rx: Receiver<DiscordCmd>, mut enabled: bool, mut raw_clien
 
     loop {
         match rx.recv_timeout(Duration::from_secs(4)) {
-            Ok(cmd) => {
-                match cmd {
-                    DiscordCmd::Configure {
-                        enabled: next_en,
-                        client_id: next_id,
-                    } => {
-                        let id_changed =
-                            effective_client_id(&raw_client_id) != effective_client_id(&next_id);
-                        raw_client_id = next_id;
-                        if !next_en && enabled {
-                            if let Some(ref mut p) = pipe {
-                                let _ = write_ipc_frame(p, 1, &build_clear_payload());
-                            }
-                            pipe = None;
-                        } else if id_changed {
-                            pipe = None;
+            Ok(cmd) => match cmd {
+                DiscordCmd::Configure {
+                    enabled: next_en,
+                    client_id: next_id,
+                } => {
+                    let id_changed =
+                        effective_client_id(&raw_client_id) != effective_client_id(&next_id);
+                    raw_client_id = next_id;
+                    if !next_en && enabled {
+                        if let Some(ref mut p) = pipe {
+                            let _ = write_ipc_frame(p, 1, &build_clear_payload());
                         }
-                        enabled = next_en;
+                        pipe = None;
+                    } else if id_changed {
+                        pipe = None;
+                    }
+                    enabled = next_en;
+                    dirty = true;
+                }
+                DiscordCmd::SetUi(next_ui) => {
+                    ui_state = next_ui;
+                    if game_state.is_none() {
                         dirty = true;
                     }
-                    DiscordCmd::SetUi(next_ui) => {
-                        ui_state = next_ui;
-                        if game_state.is_none() {
-                            dirty = true;
-                        }
-                    }
-                    DiscordCmd::SetGame(next_game) => {
-                        game_state = Some(next_game);
-                        dirty = true;
-                    }
-                    DiscordCmd::UpdateGameSubStatus(sub) => {
-                        if let Some(ref mut g) = game_state {
-                            if g.sub_status != sub {
-                                g.sub_status = sub;
-                                dirty = true;
-                            }
-                        }
-                    }
-                    DiscordCmd::ClearGame => {
-                        if game_state.take().is_some() {
+                }
+                DiscordCmd::SetGame(next_game) => {
+                    game_state = Some(next_game);
+                    dirty = true;
+                }
+                DiscordCmd::UpdateGameSubStatus(sub) => {
+                    if let Some(ref mut g) = game_state {
+                        if g.sub_status != sub {
+                            g.sub_status = sub;
                             dirty = true;
                         }
                     }
                 }
-            }
+                DiscordCmd::ClearGame => {
+                    if game_state.take().is_some() {
+                        dirty = true;
+                    }
+                }
+                DiscordCmd::RefreshAssets => {
+                    dirty = true;
+                }
+            },
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -346,15 +448,21 @@ fn run_discord_worker(rx: Receiver<DiscordCmd>, mut enabled: bool, mut raw_clien
 
         if dirty {
             if let Some(mut active_pipe) = pipe.take() {
-                let payload =
-                    build_activity_payload(launcher_started_unix, &ui_state, game_state.as_ref());
+                let icon_ready = public_icon_ready.load(Ordering::SeqCst);
+                let custom_app = is_custom_client_id(&raw_client_id);
+                let payload = build_activity_payload(
+                    launcher_started_unix,
+                    &ui_state,
+                    game_state.as_ref(),
+                    icon_ready,
+                    custom_app,
+                );
                 if write_ipc_frame(&mut active_pipe, 1, &payload).is_ok()
                     && read_ipc_frame(&mut active_pipe).is_ok()
                 {
                     pipe = Some(active_pipe);
                     dirty = false;
                 } else {
-                    // Pipe broken (Discord closed/restarted); will silently reconnect
                     pipe = None;
                 }
             }

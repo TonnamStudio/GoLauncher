@@ -1,7 +1,7 @@
 [package]
 name = "go-launcher"
-version = "1.0.1"
-description = "GoLauncher 1.0.1 — Unified Minecraft Launcher"
+version = "1.0.2"
+description = "GoLauncher 1.0.2 — Unified Minecraft Launcher"
 authors = ["Tonnam Studio"]
 edition = "2021"
 

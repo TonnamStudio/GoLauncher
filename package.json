@@ -1,8 +1,8 @@
 {
   "name": "golauncher",
   "private": true,
-  "version": "1.0.1",
-  "description": "GoLauncher 1.0.1 — Unified Minecraft Launcher for Modrinth, CurseForge, GitHub & All Modloaders",
+  "version": "1.0.2",
+  "description": "GoLauncher 1.0.2 — Unified Minecraft Launcher for Modrinth, CurseForge, GitHub & All Modloaders",
   "type": "module",
   "scripts": {
     "dev": "vite",
