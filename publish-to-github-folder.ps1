@@ -23,6 +23,16 @@ $jsonText = $manifest | ConvertTo-Json -Depth 4
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText("$SourceDir\version.json", $jsonText, $utf8NoBom)
 
+# Keep version badges & direct download links in README.md synchronized automatically
+$readmePath = "$SourceDir\README.md"
+if (Test-Path $readmePath) {
+    $readme = [System.IO.File]::ReadAllText($readmePath)
+    $readme = $readme -replace "version-[0-9]+\.[0-9]+\.[0-9]+-10b981", "version-$ver-10b981"
+    $readme = $readme -replace "GoLauncher_[0-9]+\.[0-9]+\.[0-9]+_x64-setup\.exe", $setupName
+    $readme = $readme -replace "Download GoLauncher [0-9]+\.[0-9]+\.[0-9]+ Setup", "Download GoLauncher $ver Setup"
+    [System.IO.File]::WriteAllText($readmePath, $readme, $utf8NoBom)
+}
+
 # Remove accidental raw Cargo target files in Github\GoLauncher while preserving .git, LICENSE, .gitattributes
 Get-ChildItem -Force $GithubDir | Where-Object {
     $_.Name -notin @(".git", "LICENSE", ".gitattributes")
