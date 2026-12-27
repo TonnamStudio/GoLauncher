@@ -19,6 +19,7 @@ export interface GameProfile {
   playtimeSeconds: number;
   sortOrder: number;
   modCount: number;
+  syncUuid?: string | null;
 }
 
 export interface PlayerAccount {
@@ -227,3 +228,32 @@ export interface LauncherUpdateInfo {
 }
 
 
+
+export interface GoogleDriveStatus {
+  connected: boolean;
+  syncMode: "oauth" | "local_drive" | "none" | string;
+  email?: string | null;
+  name?: string | null;
+  avatarUrl?: string | null;
+  clientId: string;
+  hasClientSecret: boolean;
+  hasBuiltinOauth: boolean;
+  localDriveFolder?: string | null;
+  detectedDriveFolders: string[];
+}
+
+export interface CloudInstallationEntry {
+  fileId: string;
+  syncUuid: string;
+  profileName: string;
+  gameVersion: string;
+  loader: string;
+  loaderVersion?: string | null;
+  modCount: number;
+  hasWorlds: boolean;
+  originPlatform: string;
+  originDevice: string;
+  revision: number;
+  sizeBytes: number;
+  updatedAt: string;
+}

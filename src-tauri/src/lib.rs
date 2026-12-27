@@ -1,5 +1,6 @@
 pub mod api;
 pub mod auth;
+pub mod cloud_sync;
 pub mod content;
 pub mod db;
 pub mod discord;
@@ -41,9 +42,10 @@ use launcher::vanilla::{
     fetch_minecraft_versions, prepare_vanilla_version, MinecraftVersionEntry,
 };
 use models::{
-    ContentType, GameProfile, InstalledContent, LauncherSettings, ModLoaderType,
-    ModpackVersionEntry, PlayerAccount, PrismInstanceCandidate, ProjectDetailsInfo,
-    QuickPlayTarget, SavedServerEntry, ScreenshotEntry, UnifiedSearchItem, WorldSaveEntry,
+    CloudInstallationEntry, ContentType, GameProfile, GoogleDriveStatus, InstalledContent,
+    LauncherSettings, ModLoaderType, ModpackVersionEntry, PlayerAccount, PrismInstanceCandidate,
+    ProjectDetailsInfo, QuickPlayTarget, SavedServerEntry, ScreenshotEntry, UnifiedSearchItem,
+    WorldSaveEntry,
 };
 use paths::LauncherPaths;
 use runtime::downloader::{download_single_file, emit_progress, DownloadTaskItem};
@@ -68,6 +70,107 @@ pub struct AppState {
     pub running_pids: Arc<Mutex<HashMap<String, u32>>>,
     pub user_stopped_set: Arc<Mutex<HashSet<String>>>,
     pub discord: Arc<DiscordRpcManager>,
+}
+
+#[tauri::command]
+fn get_google_drive_status(state: State<'_, Arc<AppState>>) -> GoogleDriveStatus {
+    cloud_sync::get_google_drive_status(&state.db)
+}
+
+#[tauri::command]
+fn save_google_drive_oauth_config(
+    state: State<'_, Arc<AppState>>,
+    client_id: String,
+    client_secret: String,
+) -> Result<GoogleDriveStatus, String> {
+    cloud_sync::save_google_drive_oauth_config(&state.db, &client_id, &client_secret)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn import_google_oauth_json(
+    state: State<'_, Arc<AppState>>,
+    json_path: String,
+) -> Result<GoogleDriveStatus, String> {
+    cloud_sync::import_google_oauth_json(&state.db, &json_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_local_google_drive_folder(
+    state: State<'_, Arc<AppState>>,
+    folder_path: String,
+) -> Result<GoogleDriveStatus, String> {
+    cloud_sync::set_local_drive_folder(&state.db, &folder_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sign_in_google_drive(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<GoogleDriveStatus, String> {
+    cloud_sync::sign_in_google_drive(&app, &state.db, &state.http)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sign_out_google_drive(state: State<'_, Arc<AppState>>) -> Result<GoogleDriveStatus, String> {
+    cloud_sync::sign_out_google_drive(&state.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_cloud_installations(
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<CloudInstallationEntry>, String> {
+    cloud_sync::list_cloud_installations(&state.db, &state.http)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn upload_installation_to_google_drive(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    include_worlds: bool,
+) -> Result<CloudInstallationEntry, String> {
+    cloud_sync::upload_installation_to_drive(
+        &app,
+        &state.db,
+        &state.paths,
+        &state.http,
+        &profile_id,
+        include_worlds,
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn download_installation_from_google_drive(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    file_id: String,
+) -> Result<GameProfile, String> {
+    cloud_sync::download_installation_from_drive(
+        &app,
+        &state.db,
+        &state.paths,
+        &state.http,
+        &file_id,
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn delete_cloud_installation(
+    state: State<'_, Arc<AppState>>,
+    file_id: String,
+) -> Result<(), String> {
+    cloud_sync::delete_cloud_installation(&state.db, &state.http, &file_id)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1131,7 +1234,7 @@ pub fn run() {
     }
 
     let http = reqwest::Client::builder()
-        .user_agent("TonnamStudio/GoLauncher/1.0.2 (https://github.com/TonnamStudio/GoLauncher)")
+        .user_agent("TonnamStudio/GoLauncher/1.0.3 (https://github.com/TonnamStudio/GoLauncher)")
         .pool_max_idle_per_host(64)
         .tcp_nodelay(true)
         .connect_timeout(Duration::from_secs(12))
@@ -1218,9 +1321,19 @@ pub fn run() {
             get_launcher_version,
             check_launcher_update,
             install_launcher_update,
+            get_google_drive_status,
+            save_google_drive_oauth_config,
+            import_google_oauth_json,
+            set_local_google_drive_folder,
+            sign_in_google_drive,
+            sign_out_google_drive,
+            list_cloud_installations,
+            upload_installation_to_google_drive,
+            download_installation_from_google_drive,
+            delete_cloud_installation,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GoLauncher 1.0.2");
+        .expect("error while running GoLauncher 1.0.3");
 }
 
 #[cfg(test)]
@@ -1307,6 +1420,7 @@ mod tests {
             playtime_seconds: 0,
             sort_order: 0,
             mod_count: 1,
+            sync_uuid: Some("1".into()),
         };
         let log = "Mod 'Sodium' (sodium) 0.6.0 requires any version of fabric-api, which is missing!";
         let advice = analyze_crash_log(&dummy, 1, log);
@@ -1316,12 +1430,12 @@ mod tests {
     #[test]
     fn test_github_updater_semver_comparison() {
         use crate::updater::{current_launcher_version, is_newer_version, parse_semver_tuple};
-        assert_eq!(current_launcher_version(), "1.0.2");
-        assert_eq!(parse_semver_tuple("v1.0.3"), (1, 0, 3));
-        assert!(is_newer_version("1.0.2", "v1.0.3"));
-        assert!(is_newer_version("1.0.2", "1.1.0"));
-        assert!(!is_newer_version("1.0.2", "v1.0.2"));
-        assert!(!is_newer_version("1.0.2", "1.0.1"));
+        assert_eq!(current_launcher_version(), "1.0.3");
+        assert_eq!(parse_semver_tuple("v1.0.4"), (1, 0, 4));
+        assert!(is_newer_version("1.0.3", "v1.0.4"));
+        assert!(is_newer_version("1.0.3", "1.1.0"));
+        assert!(!is_newer_version("1.0.3", "v1.0.3"));
+        assert!(!is_newer_version("1.0.3", "1.0.2"));
     }
 
     #[test]

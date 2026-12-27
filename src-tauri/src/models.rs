@@ -97,6 +97,7 @@ pub struct GameProfile {
     pub playtime_seconds: u64,
     pub sort_order: i64,
     pub mod_count: usize,
+    pub sync_uuid: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -300,4 +301,74 @@ pub struct CrashReportAdvice {
     pub detail: String,
     pub suggested_mod_query: Option<String>,
     pub suggested_action: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleDriveStatus {
+    pub connected: bool,
+    pub sync_mode: String, // "oauth" | "local_drive" | "none"
+    pub email: Option<String>,
+    pub name: Option<String>,
+    pub avatar_url: Option<String>,
+    pub client_id: String,
+    pub has_client_secret: bool,
+    pub has_builtin_oauth: bool,
+    pub local_drive_folder: Option<String>,
+    pub detected_drive_folders: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudInstallationEntry {
+    pub file_id: String,
+    pub sync_uuid: String,
+    pub profile_name: String,
+    pub game_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub mod_count: usize,
+    pub has_worlds: bool,
+    pub origin_platform: String,
+    pub origin_device: String,
+    pub revision: u64,
+    pub size_bytes: u64,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoSyncCloudItem {
+    pub content_type: ContentType,
+    pub name: String,
+    pub file_name: String,
+    pub version_name: String,
+    pub source: String,
+    pub source_project_id: Option<String>,
+    pub source_version_id: Option<String>,
+    pub sha512: Option<String>,
+    pub murmur2: Option<u32>,
+    pub icon_url: Option<String>,
+    pub author: Option<String>,
+    pub enabled: bool,
+    pub bundled_in_zip: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoSyncCloudManifest {
+    pub schema_version: u32,
+    pub sync_uuid: String,
+    pub revision: u64,
+    pub exported_at: String,
+    pub origin_platform: String,
+    pub origin_device: String,
+    pub profile_name: String,
+    pub game_version: String,
+    pub loader: ModLoaderType,
+    pub loader_version: Option<String>,
+    pub icon: Option<String>,
+    pub include_worlds: bool,
+    pub items: Vec<GoSyncCloudItem>,
+    pub servers: Vec<SavedServerEntry>,
 }

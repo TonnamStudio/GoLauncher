@@ -39,7 +39,7 @@ Get-ChildItem -Force $GithubDir | Where-Object {
 } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 # Sync clean project files (excluding heavy build caches)
-robocopy $SourceDir $GithubDir /E /XD node_modules dist target .git release-installer gen /XF *.log /NFL /NDL /NJH /NJS | Out-Null
+robocopy $SourceDir $GithubDir /E /XD node_modules dist target .git release-installer gen /XF *.log .env.google /NFL /NDL /NJH /NJS | Out-Null
 
 # Copy latest NSIS Setup .exe into Github\GoLauncher\installer\ so GitHub Desktop direct push works out of the box
 if (Test-Path $setupSrc) {

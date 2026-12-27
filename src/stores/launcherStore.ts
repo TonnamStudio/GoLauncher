@@ -3,11 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type {
+  CloudInstallationEntry,
   ContentType,
   CrashReportAdvice,
   DownloadProgressEvent,
   GameLogEvent,
   GameProfile,
+  GoogleDriveStatus,
   InstalledContent,
   JavaRuntimeStatus,
   LauncherSettings,
@@ -20,7 +22,7 @@ import type {
   UnifiedSearchItem,
 } from "../types";
 
-export type NavSection = "installations" | "modpacks" | "console" | "settings";
+export type NavSection = "installations" | "modpacks" | "cloud-sync" | "console" | "settings";
 
 export type InstallationSubTab =
   | "mods"
@@ -62,6 +64,14 @@ interface LauncherStore {
   checkingLauncherUpdate: boolean;
   installingLauncherUpdate: boolean;
   updateModalOpen: boolean;
+
+  // Google Drive Cloud Sync (GoSync)
+  googleDriveStatus: GoogleDriveStatus | null;
+  cloudInstallations: CloudInstallationEntry[];
+  cloudLoading: boolean;
+  cloudSigningIn: boolean;
+  cloudBusyId: string | null;
+  cloudError: string | null;
 
   // In-Installation "+ Add Content" Unified Browser state
   addQuery: string;
@@ -197,13 +207,25 @@ interface LauncherStore {
   openUpdateModal: () => void;
   closeUpdateModal: () => void;
   syncDiscordPresence: () => void;
+
+  // Google Drive Cloud Sync actions
+  loadGoogleDriveStatus: () => Promise<void>;
+  saveGoogleDriveConfig: (clientId: string, clientSecret: string) => Promise<void>;
+  importGoogleOAuthJson: (jsonPath: string) => Promise<void>;
+  connectLocalGoogleDriveFolder: (folderPath: string) => Promise<void>;
+  signInGoogleDrive: () => Promise<void>;
+  signOutGoogleDrive: () => Promise<void>;
+  refreshCloudInstallations: (silent?: boolean) => Promise<void>;
+  uploadInstallationToDrive: (profileId: string, includeWorlds: boolean) => Promise<void>;
+  downloadInstallationFromDrive: (fileId: string) => Promise<void>;
+  deleteCloudInstallation: (fileId: string) => Promise<void>;
 }
 
 let listenersBound = false;
 
 export const useLauncherStore = create<LauncherStore>((set, get) => ({
   isBooting: true,
-  bootStage: "Initializing GoLauncher 1.0.2...",
+  bootStage: "Initializing GoLauncher 1.0.3...",
 
   activeSection: "installations",
   profiles: [],
@@ -219,11 +241,18 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   installedItems: [],
   checkingUpdates: false,
 
-  launcherVersion: "1.0.2",
+  launcherVersion: "1.0.3",
   launcherUpdate: null,
   checkingLauncherUpdate: false,
   installingLauncherUpdate: false,
   updateModalOpen: false,
+
+  googleDriveStatus: null,
+  cloudInstallations: [],
+  cloudLoading: false,
+  cloudSigningIn: false,
+  cloudBusyId: null,
+  cloudError: null,
 
   addQuery: "",
   addContentType: "mod",
@@ -1096,6 +1125,9 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
       statusLine = s.modpackQuery.trim()
         ? `Searching "${s.modpackQuery.trim()}" on Modrinth & CurseForge`
         : "Exploring Modrinth & CurseForge Hub";
+    } else if (s.activeSection === "cloud-sync") {
+      details = "In GoLauncher";
+      statusLine = "Syncing Installations with Google Drive";
     } else if (s.activeSection === "console") {
       details = "In GoLauncher";
       statusLine = "Inspecting Live Console & Crash Analyzer";
@@ -1163,6 +1195,154 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     } catch (err) {
       set({ installingLauncherUpdate: false });
       get().showToast(`Auto-update failed: ${String(err)}`, "error");
+    }
+  },
+
+  loadGoogleDriveStatus: async () => {
+    try {
+      const status = await invoke<GoogleDriveStatus>("get_google_drive_status");
+      set({ googleDriveStatus: status });
+      if (status.connected) {
+        get().refreshCloudInstallations(true);
+      }
+    } catch {
+      // ignore initial check errors
+    }
+  },
+
+  saveGoogleDriveConfig: async (clientId, clientSecret) => {
+    try {
+      const status = await invoke<GoogleDriveStatus>("save_google_drive_oauth_config", {
+        clientId,
+        clientSecret,
+      });
+      set({ googleDriveStatus: status });
+      get().showToast("Google Drive OAuth settings saved!", "success");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  importGoogleOAuthJson: async (jsonPath) => {
+    try {
+      const status = await invoke<GoogleDriveStatus>("import_google_oauth_json", {
+        jsonPath,
+      });
+      set({ googleDriveStatus: status });
+      get().showToast("Imported Google OAuth JSON! Now click Sign in with Google Drive.", "success");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  connectLocalGoogleDriveFolder: async (folderPath) => {
+    try {
+      const status = await invoke<GoogleDriveStatus>("set_local_google_drive_folder", {
+        folderPath,
+      });
+      set({ googleDriveStatus: status });
+      if (status.connected) {
+        get().showToast("Connected to Google Drive Sync folder!", "success");
+        await get().refreshCloudInstallations(true);
+      }
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  signInGoogleDrive: async () => {
+    if (get().cloudSigningIn) return;
+    set({ cloudSigningIn: true });
+    try {
+      const status = await invoke<GoogleDriveStatus>("sign_in_google_drive");
+      set({ googleDriveStatus: status, cloudSigningIn: false });
+      get().showToast(`Connected Google Drive (${status.email || "Signed in"})!`, "success");
+      await get().refreshCloudInstallations(true);
+    } catch (err) {
+      set({ cloudSigningIn: false });
+      get().showToast(String(err), "error");
+    }
+  },
+
+  signOutGoogleDrive: async () => {
+    try {
+      const status = await invoke<GoogleDriveStatus>("sign_out_google_drive");
+      set({ googleDriveStatus: status, cloudInstallations: [] });
+      get().showToast("Disconnected from Google Drive", "info");
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  refreshCloudInstallations: async (silent = false) => {
+    set({ cloudLoading: true, cloudError: null });
+    try {
+      const list = await invoke<CloudInstallationEntry[]>("list_cloud_installations");
+      set({ cloudInstallations: list, cloudLoading: false, cloudError: null });
+      if (!silent) {
+        get().showToast(`Synced ${list.length} installation(s) from Google Drive`, "success");
+      }
+    } catch (err) {
+      const msg = String(err);
+      set({ cloudLoading: false, cloudError: msg });
+      if (!silent) {
+        get().showToast(`Cloud sync error: ${msg}`, "error");
+      }
+    }
+  },
+
+  uploadInstallationToDrive: async (profileId, includeWorlds) => {
+    set({ cloudBusyId: profileId, cloudError: null });
+    try {
+      const entry = await invoke<CloudInstallationEntry>("upload_installation_to_google_drive", {
+        profileId,
+        includeWorlds,
+      });
+      set((s) => ({
+        cloudBusyId: null,
+        cloudError: null,
+        activeDownload: null,
+        cloudInstallations: [
+          entry,
+          ...s.cloudInstallations.filter((c) => c.syncUuid !== entry.syncUuid && c.fileId !== entry.fileId),
+        ],
+      }));
+      get().showToast(`Uploaded "${entry.profileName}" to Google Drive!`, "success");
+    } catch (err) {
+      const msg = String(err);
+      set({ cloudBusyId: null, cloudError: msg, activeDownload: null });
+      get().showToast(`Upload failed: ${msg}`, "error");
+    }
+  },
+
+  downloadInstallationFromDrive: async (fileId) => {
+    set({ cloudBusyId: fileId, cloudError: null });
+    try {
+      const profile = await invoke<GameProfile>("download_installation_from_google_drive", {
+        fileId,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, cloudBusyId: null, cloudError: null, activeDownload: null });
+      get().showToast(`Downloaded "${profile.name}" from Google Drive!`, "success");
+    } catch (err) {
+      const msg = String(err);
+      set({ cloudBusyId: null, cloudError: msg, activeDownload: null });
+      get().showToast(`Download failed: ${msg}`, "error");
+    }
+  },
+
+  deleteCloudInstallation: async (fileId) => {
+    set({ cloudBusyId: fileId });
+    try {
+      await invoke("delete_cloud_installation", { fileId });
+      set((s) => ({
+        cloudBusyId: null,
+        cloudInstallations: s.cloudInstallations.filter((c) => c.fileId !== fileId),
+      }));
+      get().showToast("Deleted cloud backup from Google Drive", "info");
+    } catch (err) {
+      set({ cloudBusyId: null });
+      get().showToast(`Delete failed: ${String(err)}`, "error");
     }
   },
 }));

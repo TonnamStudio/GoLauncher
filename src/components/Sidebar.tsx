@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   Download,
+  Cloud,
 } from "lucide-react";
 import { useLauncherStore, type NavSection } from "../stores/launcherStore";
 
@@ -34,6 +35,12 @@ const OPTIONS_MENU: {
     label: "Browse Modpacks",
     sub: "Modrinth & CurseForge",
     icon: PackageSearch,
+  },
+  {
+    id: "cloud-sync",
+    label: "Cloud Sync",
+    sub: "Google Drive Backup",
+    icon: Cloud,
   },
   {
     id: "console",

@@ -7,6 +7,7 @@ import { LauncherUpdateModal } from "./components/LauncherUpdateModal";
 import { InstallationsPage } from "./pages/InstallationsPage";
 import { InstallationDetailPage } from "./pages/InstallationDetailPage";
 import { BrowseModpacksPage } from "./pages/BrowseModpacksPage";
+import { CloudSyncPage } from "./pages/CloudSyncPage";
 import { ConsolePage } from "./pages/ConsolePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { useLauncherStore } from "./stores/launcherStore";
@@ -32,12 +33,12 @@ export default function App() {
         <div className="flex-1 flex flex-col items-center justify-center bg-[#0a0d14] gap-4">
           <img
             src="/golauncher-icon.png"
-            alt="GoLauncher 1.0.2"
+            alt="GoLauncher 1.0.3"
             draggable={false}
             className="w-20 h-20 rounded-2xl object-contain shadow-2xl shadow-emerald-500/25"
           />
           <div className="text-center space-y-1.5">
-            <h1 className="text-lg font-extrabold tracking-tight text-white">GoLauncher 1.0.2</h1>
+            <h1 className="text-lg font-extrabold tracking-tight text-white">GoLauncher 1.0.3</h1>
             <div className="flex items-center justify-center gap-2 text-xs text-emerald-300">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>{bootStage}</span>
@@ -54,6 +55,8 @@ export default function App() {
               (openInstallationId ? <InstallationDetailPage /> : <InstallationsPage />)}
 
             {activeSection === "modpacks" && <BrowseModpacksPage />}
+
+            {activeSection === "cloud-sync" && <CloudSyncPage />}
 
             {activeSection === "console" && <ConsolePage />}
 

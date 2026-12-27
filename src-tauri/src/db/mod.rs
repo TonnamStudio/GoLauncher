@@ -81,6 +81,11 @@ impl Database {
             "ALTER TABLE profiles ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0",
             [],
         );
+        let _ = conn.execute("ALTER TABLE profiles ADD COLUMN sync_uuid TEXT", []);
+        let _ = conn.execute(
+            "UPDATE profiles SET sync_uuid = id WHERE sync_uuid IS NULL OR sync_uuid = ''",
+            [],
+        );
 
         let db = Self {
             conn: Mutex::new(conn),
@@ -224,13 +229,50 @@ impl Database {
         Ok(())
     }
 
+    pub fn get_raw_setting(&self, key: &str) -> Option<String> {
+        let conn = self.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = ?1",
+            params![key],
+            |r| r.get::<_, String>(0),
+        )
+        .ok()
+    }
+
+    pub fn set_raw_setting(&self, key: &str, value: &str) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_profile_by_sync_uuid(&self, sync_uuid: &str) -> Option<GameProfile> {
+        let profiles = self.list_profiles().ok()?;
+        profiles
+            .into_iter()
+            .find(|p| p.sync_uuid.as_deref() == Some(sync_uuid) || p.id == sync_uuid)
+    }
+
+    pub fn set_profile_sync_uuid(&self, profile_id: &str, sync_uuid: &str) -> anyhow::Result<()> {
+        let conn = self.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE profiles SET sync_uuid = ?1 WHERE id = ?2",
+            params![sync_uuid, profile_id],
+        )?;
+        Ok(())
+    }
+
     pub fn list_profiles(&self) -> anyhow::Result<Vec<GameProfile>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT p.id, p.name, p.slug, p.game_version, p.loader, p.loader_version, p.preset_tag,
                     p.icon, p.memory_mb, p.jvm_args, p.java_path, p.last_played, p.created_at,
                     COALESCE(p.playtime_seconds, 0), COALESCE(p.sort_order, 0),
-                    (SELECT COUNT(*) FROM installed_content ic WHERE ic.profile_id = p.id AND ic.content_type = 'mod') as mod_count
+                    (SELECT COUNT(*) FROM installed_content ic WHERE ic.profile_id = p.id AND ic.content_type = 'mod') as mod_count,
+                    COALESCE(NULLIF(p.sync_uuid, ''), p.id) as sync_uuid
              FROM profiles p
              ORDER BY p.sort_order ASC, COALESCE(p.last_played, p.created_at) DESC",
         )?;
@@ -253,6 +295,7 @@ impl Database {
                 playtime_seconds: row.get::<_, i64>(13)?.max(0) as u64,
                 sort_order: row.get(14)?,
                 mod_count: row.get::<_, i64>(15)? as usize,
+                sync_uuid: row.get(16)?,
             })
         })?;
         Ok(iter.filter_map(Result::ok).collect())
@@ -299,8 +342,8 @@ impl Database {
                 })
                 .unwrap_or(0);
             conn.execute(
-                "INSERT INTO profiles (id, name, slug, game_version, loader, loader_version, preset_tag, icon, memory_mb, created_at, sort_order)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                "INSERT INTO profiles (id, name, slug, game_version, loader, loader_version, preset_tag, icon, memory_mb, created_at, sort_order, sync_uuid)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
                 params![
                     id,
                     name,
@@ -312,7 +355,8 @@ impl Database {
                     icon,
                     memory_mb,
                     now,
-                    min_order
+                    min_order,
+                    id
                 ],
             )?;
         }

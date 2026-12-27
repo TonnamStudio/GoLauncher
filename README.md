@@ -7,11 +7,11 @@
 **Unified Minecraft Launcher — All Mods, Modpacks & Modloaders in One Place**  
 *Built by Tonnam Studio*
 
-[![Version](https://img.shields.io/badge/version-1.0.2-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.0.2_x64-setup.exe)
+[![Version](https://img.shields.io/badge/version-1.0.3-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.0.3_x64-setup.exe)
 [![Built With](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React%2019-f59e0b?style=for-the-badge)](https://v2.tauri.app/)
 
-[**⬇ Download GoLauncher 1.0.2 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.2_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
+[**⬇ Download GoLauncher 1.0.3 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
 
 </div>
 
@@ -42,7 +42,7 @@
 
 ## 📥 Installation
 
-1. Download [**`GoLauncher_1.0.2_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.2_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
+1. Download [**`GoLauncher_1.0.3_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
 2. Run the setup executable — GoLauncher installs per-user with no admin friction and creates Desktop & Start Menu shortcuts automatically.
 3. Future updates can be installed directly inside GoLauncher in a single click using the **Update** button in the bottom-left sidebar.
 
