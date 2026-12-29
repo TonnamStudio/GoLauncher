@@ -145,17 +145,22 @@ pub async fn check_github_launcher_update(
         .unwrap_or(DEFAULT_GITHUB_REPO);
 
     let current = current_launcher_version().to_string();
-    let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    // Fast path: check version.json first so repos without GitHub Releases don't waste time waiting on API 404!
+    let manifest_opt = check_repo_version_json(client, repo, &current).await;
+    if let Some(ref man) = manifest_opt {
+        if man.has_update && man.download_url.is_some() {
+            return Ok(man.clone());
+        }
+    }
 
-    let (rel_resp_res, manifest_opt) = tokio::join!(
-        client
-            .get(&api_url)
-            .header("Accept", "application/vnd.github+json")
-            .header("Cache-Control", "no-cache")
-            .timeout(Duration::from_secs(12))
-            .send(),
-        check_repo_version_json(client, repo, &current)
-    );
+    let api_url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let rel_resp_res = client
+        .get(&api_url)
+        .header("Accept", "application/vnd.github+json")
+        .header("Cache-Control", "no-cache")
+        .timeout(Duration::from_secs(10))
+        .send()
+        .await;
 
     let mut release_candidate: Option<LauncherUpdateInfo> = None;
 

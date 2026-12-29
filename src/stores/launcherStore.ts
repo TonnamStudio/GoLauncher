@@ -250,7 +250,7 @@ let listenersBound = false;
 
 export const useLauncherStore = create<LauncherStore>((set, get) => ({
   isBooting: true,
-  bootStage: "Initializing GoLauncher 1.2.0...",
+  bootStage: "Initializing GoLauncher 1.2.1...",
 
   activeSection: "installations",
   profiles: [],
@@ -267,7 +267,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   installedItems: [],
   checkingUpdates: false,
 
-  launcherVersion: "1.2.0",
+  launcherVersion: "1.2.1",
   launcherUpdate: null,
   checkingLauncherUpdate: false,
   installingLauncherUpdate: false,

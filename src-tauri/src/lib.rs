@@ -916,10 +916,16 @@ async fn check_profile_mod_conflicts(
 #[tauri::command]
 async fn get_skin_profile(
     state: State<'_, Arc<AppState>>,
+    force_refresh: Option<bool>,
 ) -> Result<MinecraftSkinProfile, String> {
-    get_minecraft_skin_profile(&state.db, &state.paths, &state.http)
-        .await
-        .map_err(|e| e.to_string())
+    get_minecraft_skin_profile(
+        &state.db,
+        &state.paths,
+        &state.http,
+        force_refresh.unwrap_or(false),
+    )
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -964,7 +970,7 @@ async fn apply_wardrobe_skin(
 fn delete_wardrobe_skin(
     state: State<'_, Arc<AppState>>,
     skin_id: String,
-) -> Result<(), String> {
+) -> Result<Vec<LocalSkinEntry>, String> {
     delete_wardrobe_skin_impl(&state.paths, &skin_id).map_err(|e| e.to_string())
 }
 
@@ -1346,7 +1352,7 @@ pub fn run() {
     }
 
     let http = reqwest::Client::builder()
-        .user_agent("TonnamStudio/GoLauncher/1.2.0 (https://github.com/TonnamStudio/GoLauncher)")
+        .user_agent("TonnamStudio/GoLauncher/1.2.1 (https://github.com/TonnamStudio/GoLauncher)")
         .pool_max_idle_per_host(64)
         .tcp_nodelay(true)
         .connect_timeout(Duration::from_secs(12))
@@ -1454,7 +1460,7 @@ pub fn run() {
             delete_cloud_installation,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GoLauncher 1.2.0");
+        .expect("error while running GoLauncher 1.2.1");
 }
 
 #[cfg(test)]
@@ -1551,12 +1557,12 @@ mod tests {
     #[test]
     fn test_github_updater_semver_comparison() {
         use crate::updater::{current_launcher_version, is_newer_version, parse_semver_tuple};
-        assert_eq!(current_launcher_version(), "1.2.0");
-        assert_eq!(parse_semver_tuple("v1.2.1"), (1, 2, 1));
-        assert!(is_newer_version("1.2.0", "v1.2.1"));
-        assert!(is_newer_version("1.2.0", "1.3.0"));
-        assert!(!is_newer_version("1.2.0", "v1.2.0"));
-        assert!(!is_newer_version("1.2.0", "1.1.0"));
+        assert_eq!(current_launcher_version(), "1.2.1");
+        assert_eq!(parse_semver_tuple("v1.2.2"), (1, 2, 2));
+        assert!(is_newer_version("1.2.1", "v1.2.2"));
+        assert!(is_newer_version("1.2.1", "1.3.0"));
+        assert!(!is_newer_version("1.2.1", "v1.2.1"));
+        assert!(!is_newer_version("1.2.1", "1.2.0"));
     }
 
     #[test]

@@ -145,6 +145,7 @@ export interface MinecraftCapeInfo {
   state: "ACTIVE" | "INACTIVE" | string;
   url: string;
   alias: string;
+  dataUrl?: string | null;
 }
 
 export interface LocalSkinEntry {
@@ -166,6 +167,7 @@ export interface MinecraftSkinProfile {
   capes: MinecraftCapeInfo[];
   activeCapeDataUrl?: string | null;
   localSkins: LocalSkinEntry[];
+  notice?: string | null;
 }
 
 export interface QuickPlayTarget {

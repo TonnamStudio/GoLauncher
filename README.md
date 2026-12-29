@@ -7,13 +7,13 @@
 **Unified Minecraft Launcher — All Mods, Modpacks, Modloaders & Cloud Sync in One Place**  
 *Built by Tonnam Studio*
 
-[![Version](https://img.shields.io/badge/version-1.2.0-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.2.0_x64-setup.exe)
+[![Version](https://img.shields.io/badge/version-1.2.1-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.2.1_x64-setup.exe)
 [![Built With](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React%2019-f59e0b?style=for-the-badge)](https://v2.tauri.app/)
 [![Companion App](https://img.shields.io/badge/Android-GoLauncher%20Mobile-8b5cf6?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher-Mobile)
 [![Support](https://img.shields.io/badge/Support-Donate%20%E2%9D%A4-ec4899?style=for-the-badge)](https://ezdn.link/tonnamlnwza007)
 
-[**⬇ Download GoLauncher 1.2.0 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.2.0_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**💖 Support / Donate THB Only**](https://ezdn.link/tonnamlnwza007) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
+[**⬇ Download GoLauncher 1.2.1 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.2.1_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**💖 Support / Donate THB Only**](https://ezdn.link/tonnamlnwza007) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
 
 </div>
 
@@ -58,7 +58,7 @@
 
 ## 📥 Installation
 
-1. Download [**`GoLauncher_1.2.0_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.2.0_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
+1. Download [**`GoLauncher_1.2.1_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.2.1_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
 2. Run the setup executable — GoLauncher installs per-user with no admin friction and creates Desktop & Start Menu shortcuts automatically.
 3. Future updates can be installed directly inside GoLauncher in a single click using the **Update** button in the bottom-left sidebar.
 

@@ -247,6 +247,8 @@ pub struct MinecraftCapeInfo {
     pub state: String, // "ACTIVE" | "INACTIVE"
     pub url: String,
     pub alias: String,
+    #[serde(default)]
+    pub data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -272,6 +274,8 @@ pub struct MinecraftSkinProfile {
     pub capes: Vec<MinecraftCapeInfo>,
     pub active_cape_data_url: Option<String>,
     pub local_skins: Vec<LocalSkinEntry>,
+    #[serde(default)]
+    pub notice: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

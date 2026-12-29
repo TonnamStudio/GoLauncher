@@ -17,7 +17,7 @@ $manifest = [ordered]@{
     notes        = "GoLauncher $ver official update."
     publishedAt  = (Get-Date -Format "yyyy-MM-dd")
     assetName    = $setupName
-    installerUrl = "https://github.com/TonnamStudio/GoLauncher/raw/main/installer/$setupName"
+    installerUrl = "https://raw.githubusercontent.com/TonnamStudio/GoLauncher/main/installer/$setupName"
 }
 $jsonText = $manifest | ConvertTo-Json -Depth 4
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
