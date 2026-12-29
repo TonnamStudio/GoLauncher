@@ -11,8 +11,9 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.1.0_x64-setup.exe)
 [![Built With](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React%2019-f59e0b?style=for-the-badge)](https://v2.tauri.app/)
 [![Companion App](https://img.shields.io/badge/Android-GoLauncher%20Mobile-8b5cf6?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher-Mobile)
+[![Support](https://img.shields.io/badge/Support-Donate%20%E2%9D%A4-ec4899?style=for-the-badge)](https://ezdn.link/tonnamlnwza007)
 
-[**⬇ Download GoLauncher 1.1.0 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
+[**⬇ Download GoLauncher 1.1.0 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**💖 Support / Donate**](https://ezdn.link/tonnamlnwza007) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
 
 </div>
 
@@ -103,6 +104,16 @@ GoLauncher checks **both** `version.json` on the `main` branch and **GitHub Rele
 1. Bump `"version"` in `package.json`, `src-tauri/Cargo.toml`, and `src-tauri/tauri.conf.json`.
 2. Build the new installer via `npx.cmd tauri build` and copy it to `release-installer/`.
 3. Run `./publish-to-github-folder.ps1` to automatically update `version.json`, `README.md`, and `installer/GoLauncher_<version>_x64-setup.exe` in the GitHub repository folder, then **Commit & Push** via GitHub Desktop (or push a `v*` tag to trigger `.github/workflows/release.yml`).
+
+---
+
+## 💖 Support the Developer
+
+If you enjoy using **GoLauncher** and want to support ongoing development, performance improvements, and cross-platform updates:
+
+[![Support Tonnam Studio](https://img.shields.io/badge/Support%20on%20EZDonate-tonnamlnwza007-ec4899?style=for-the-badge&logo=heart)](https://ezdn.link/tonnamlnwza007)
+
+👉 **Donate / Support here:** https://ezdn.link/tonnamlnwza007
 
 ---
 
