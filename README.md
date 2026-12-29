@@ -13,7 +13,7 @@
 [![Companion App](https://img.shields.io/badge/Android-GoLauncher%20Mobile-8b5cf6?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher-Mobile)
 [![Support](https://img.shields.io/badge/Support-Donate%20%E2%9D%A4-ec4899?style=for-the-badge)](https://ezdn.link/tonnamlnwza007)
 
-[**⬇ Download GoLauncher 1.1.0 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**💖 Support / Donate**](https://ezdn.link/tonnamlnwza007) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
+[**⬇ Download GoLauncher 1.1.0 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**💖 Support / Donate THB Only**](https://ezdn.link/tonnamlnwza007) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
 
 </div>
 
