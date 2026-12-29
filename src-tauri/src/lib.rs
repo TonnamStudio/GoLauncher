@@ -20,10 +20,17 @@ use auth::microsoft::{
     MicrosoftDeviceCodeInfo,
 };
 use auth::offline::create_offline_account;
+use auth::skins::{
+    apply_wardrobe_skin as apply_wardrobe_skin_impl, delete_wardrobe_skin as delete_wardrobe_skin_impl,
+    get_minecraft_skin_profile, import_skin_by_username as import_skin_by_username_impl,
+    set_active_minecraft_cape, upload_skin_png_file,
+};
+use content::conflict_checker::scan_profile_mod_conflicts;
 use content::extras::{
     add_saved_server, delete_screenshot, duplicate_installation, export_installation_archive,
     list_saved_servers, list_screenshots, list_world_saves, remove_saved_server,
 };
+use content::server_ping::ping_servers_batch;
 use content::installer::{
     check_profile_updates, import_local_files, install_content_with_dependencies,
     install_modpack_from_store_direct, install_specific_content_version, remove_installed_content,
@@ -44,9 +51,10 @@ use launcher::vanilla::{
 };
 use models::{
     CloudInstallationEntry, ContentType, GameProfile, GoogleDriveStatus, InstalledContent,
-    LauncherSettings, ModLoaderType, ModpackVersionEntry, PerformanceHardwareProfile,
-    PlayerAccount, PrismInstanceCandidate, ProjectDetailsInfo, QuickPlayTarget, SavedServerEntry,
-    ScreenshotEntry, UnifiedSearchItem, WorldSaveEntry,
+    LauncherSettings, LocalSkinEntry, MinecraftSkinProfile, ModLoaderType, ModPreflightReport,
+    ModpackVersionEntry, PerformanceHardwareProfile, PlayerAccount, PrismInstanceCandidate,
+    ProjectDetailsInfo, QuickPlayTarget, SavedServerEntry, ScreenshotEntry, ServerLiveStatus,
+    UnifiedSearchItem, WorldSaveEntry,
 };
 use paths::LauncherPaths;
 use runtime::downloader::{download_single_file, emit_progress, DownloadTaskItem};
@@ -883,6 +891,104 @@ fn remove_profile_server(
 }
 
 #[tauri::command]
+async fn ping_minecraft_servers(
+    state: State<'_, Arc<AppState>>,
+    addresses: Vec<String>,
+) -> Result<Vec<ServerLiveStatus>, String> {
+    Ok(ping_servers_batch(&state.http, &addresses).await)
+}
+
+#[tauri::command]
+async fn check_profile_mod_conflicts(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+) -> Result<ModPreflightReport, String> {
+    let state_clone = Arc::clone(&state);
+    tokio::task::spawn_blocking(move || {
+        let profile = state_clone.db.get_profile(&profile_id)?;
+        scan_profile_mod_conflicts(&state_clone.db, &state_clone.paths, &profile)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_skin_profile(
+    state: State<'_, Arc<AppState>>,
+) -> Result<MinecraftSkinProfile, String> {
+    get_minecraft_skin_profile(&state.db, &state.paths, &state.http)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn upload_skin_file(
+    state: State<'_, Arc<AppState>>,
+    file_path: String,
+    variant: String,
+    save_to_wardrobe: bool,
+    skin_name: Option<String>,
+) -> Result<MinecraftSkinProfile, String> {
+    upload_skin_png_file(
+        &state.db,
+        &state.paths,
+        &state.http,
+        &PathBuf::from(file_path),
+        &variant,
+        save_to_wardrobe,
+        skin_name.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn apply_wardrobe_skin(
+    state: State<'_, Arc<AppState>>,
+    skin_id: String,
+    variant_override: Option<String>,
+) -> Result<MinecraftSkinProfile, String> {
+    apply_wardrobe_skin_impl(
+        &state.db,
+        &state.paths,
+        &state.http,
+        &skin_id,
+        variant_override.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_wardrobe_skin(
+    state: State<'_, Arc<AppState>>,
+    skin_id: String,
+) -> Result<(), String> {
+    delete_wardrobe_skin_impl(&state.paths, &skin_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn import_skin_by_username(
+    state: State<'_, Arc<AppState>>,
+    target_username: String,
+) -> Result<LocalSkinEntry, String> {
+    import_skin_by_username_impl(&state.paths, &state.http, &target_username)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn set_active_cape(
+    state: State<'_, Arc<AppState>>,
+    cape_id: Option<String>,
+) -> Result<MinecraftSkinProfile, String> {
+    set_active_minecraft_cape(&state.db, &state.paths, &state.http, cape_id.as_deref())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn get_modpack_versions(
     state: State<'_, Arc<AppState>>,
     source: String,
@@ -1240,7 +1346,7 @@ pub fn run() {
     }
 
     let http = reqwest::Client::builder()
-        .user_agent("TonnamStudio/GoLauncher/1.1.0 (https://github.com/TonnamStudio/GoLauncher)")
+        .user_agent("TonnamStudio/GoLauncher/1.2.0 (https://github.com/TonnamStudio/GoLauncher)")
         .pool_max_idle_per_host(64)
         .tcp_nodelay(true)
         .connect_timeout(Duration::from_secs(12))
@@ -1323,6 +1429,14 @@ pub fn run() {
             list_profile_servers,
             add_profile_server,
             remove_profile_server,
+            ping_minecraft_servers,
+            check_profile_mod_conflicts,
+            get_skin_profile,
+            upload_skin_file,
+            apply_wardrobe_skin,
+            delete_wardrobe_skin,
+            import_skin_by_username,
+            set_active_cape,
             check_updates,
             update_all_content,
             get_launcher_version,
@@ -1340,7 +1454,7 @@ pub fn run() {
             delete_cloud_installation,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GoLauncher 1.1.0");
+        .expect("error while running GoLauncher 1.2.0");
 }
 
 #[cfg(test)]
@@ -1437,12 +1551,12 @@ mod tests {
     #[test]
     fn test_github_updater_semver_comparison() {
         use crate::updater::{current_launcher_version, is_newer_version, parse_semver_tuple};
-        assert_eq!(current_launcher_version(), "1.1.0");
-        assert_eq!(parse_semver_tuple("v1.1.1"), (1, 1, 1));
-        assert!(is_newer_version("1.1.0", "v1.1.1"));
-        assert!(is_newer_version("1.1.0", "1.2.0"));
-        assert!(!is_newer_version("1.1.0", "v1.1.0"));
-        assert!(!is_newer_version("1.1.0", "1.0.3"));
+        assert_eq!(current_launcher_version(), "1.2.0");
+        assert_eq!(parse_semver_tuple("v1.2.1"), (1, 2, 1));
+        assert!(is_newer_version("1.2.0", "v1.2.1"));
+        assert!(is_newer_version("1.2.0", "1.3.0"));
+        assert!(!is_newer_version("1.2.0", "v1.2.0"));
+        assert!(!is_newer_version("1.2.0", "1.1.0"));
     }
 
     #[test]

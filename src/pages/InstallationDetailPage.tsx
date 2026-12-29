@@ -28,6 +28,10 @@ import {
   Globe,
   Compass,
   ListFilter,
+  ShieldCheck,
+  Wifi,
+  WifiOff,
+  Users,
 } from "lucide-react";
 import {
   useLauncherStore,
@@ -41,6 +45,7 @@ import type {
   ModLoaderType,
   SavedServerEntry,
   ScreenshotEntry,
+  ServerLiveStatus,
   UnifiedSearchItem,
   WorldSaveEntry,
 } from "../types";
@@ -99,6 +104,7 @@ export function InstallationDetailPage() {
   const setInstallationTab = useLauncherStore((s) => s.setInstallationTab);
   const closeInstallation = useLauncherStore((s) => s.closeInstallation);
   const launchInstallation = useLauncherStore((s) => s.launchInstallation);
+  const runModPreflightScan = useLauncherStore((s) => s.runModPreflightScan);
   const stopRunningGame = useLauncherStore((s) => s.stopRunningGame);
   const prepareInstallationFiles = useLauncherStore((s) => s.prepareInstallationFiles);
   const duplicateInstallation = useLauncherStore((s) => s.duplicateInstallation);
@@ -151,13 +157,38 @@ export function InstallationDetailPage() {
     initialView: "overview" | "versions";
   } | null>(null);
 
-  // Worlds, Servers & Screenshots state
+  // Worlds, Servers (with Live Status Ping) & Screenshots state
   const [worlds, setWorlds] = useState<WorldSaveEntry[]>([]);
   const [servers, setServers] = useState<SavedServerEntry[]>([]);
+  const [serverStatuses, setServerStatuses] = useState<Record<string, ServerLiveStatus>>({});
+  const [pingingServers, setPingingServers] = useState(false);
+  const [scanningMods, setScanningMods] = useState(false);
   const [newSrvName, setNewSrvName] = useState("");
   const [newSrvAddr, setNewSrvAddr] = useState("");
   const [screenshots, setScreenshots] = useState<ScreenshotEntry[]>([]);
   const [zoomScreenshot, setZoomScreenshot] = useState<ScreenshotEntry | null>(null);
+
+  const refreshServerStatuses = async (serverList: SavedServerEntry[]) => {
+    if (serverList.length === 0) {
+      setServerStatuses({});
+      return;
+    }
+    setPingingServers(true);
+    try {
+      const results = await invoke<ServerLiveStatus[]>("ping_minecraft_servers", {
+        addresses: serverList.map((s) => s.address),
+      });
+      const map: Record<string, ServerLiveStatus> = {};
+      for (const r of results) {
+        map[r.address.toLowerCase()] = r;
+      }
+      setServerStatuses(map);
+    } catch {
+      // ignore ping errors
+    } finally {
+      setPingingServers(false);
+    }
+  };
 
   // Instance Settings Form state
   const [cfgName, setCfgName] = useState("");
@@ -189,7 +220,10 @@ export function InstallationDetailPage() {
         .then(setWorlds)
         .catch(() => setWorlds([]));
       invoke<SavedServerEntry[]>("list_profile_servers", { profileId: profile.id })
-        .then(setServers)
+        .then((list) => {
+          setServers(list);
+          refreshServerStatuses(list);
+        })
         .catch(() => setServers([]));
     } else if (installationTab === "screenshots") {
       invoke<ScreenshotEntry[]>("list_profile_screenshots", { profileId: profile.id })
@@ -340,6 +374,26 @@ export function InstallationDetailPage() {
               <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
               Open {subfolder}
             </button>
+
+            {addType === "mod" && (
+              <button
+                onClick={async () => {
+                  setScanningMods(true);
+                  await runModPreflightScan(profile.id, true);
+                  setScanningMods(false);
+                }}
+                disabled={scanningMods || list.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-emerald-300 border border-emerald-500/30 text-xs font-semibold cursor-pointer"
+                title="Scan installed mod JARs for conflicts, missing dependencies, and loader mismatches"
+              >
+                {scanningMods ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                Scan Conflicts
+              </button>
+            )}
 
             <button
               onClick={checkForUpdates}
@@ -648,19 +702,31 @@ export function InstallationDetailPage() {
         {/* WORLDS, SERVERS QUICK JOIN & DATAPACKS TAB */}
         {installationTab === "worlds" && (
           <div className="space-y-7">
-            {/* 1. Multiplayer Quick-Join Servers */}
+            {/* 1. Multiplayer Servers — Live Status Ping & 1-Click Quick Join */}
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
                     <Globe className="w-4 h-4 text-cyan-400" />
-                    Multiplayer Servers — 1-Click Quick Join
+                    Multiplayer Servers — Live Status &amp; 1-Click Join
                   </h2>
                   <p className="text-xs text-slate-400">
                     Synced with Minecraft's <code className="text-slate-300">servers.dat</code>.
-                    Click Join to launch Minecraft directly into the server!
+                    View live player count, ping, MOTD &amp; icon — click Join to launch directly into the server!
                   </p>
                 </div>
+
+                {servers.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={pingingServers}
+                    onClick={() => refreshServerStatuses(servers)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-50 border border-slate-700 text-xs font-bold text-cyan-300 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${pingingServers ? "animate-spin" : ""}`} />
+                    <span>{pingingServers ? "Pinging..." : "Refresh Status"}</span>
+                  </button>
+                )}
               </div>
 
               <form
@@ -677,6 +743,7 @@ export function InstallationDetailPage() {
                     setNewSrvName("");
                     setNewSrvAddr("");
                     showToast("Server added & synced to servers.dat!", "success");
+                    refreshServerStatuses(next);
                   } catch (err) {
                     showToast(String(err), "error");
                   }
@@ -704,51 +771,141 @@ export function InstallationDetailPage() {
               </form>
 
               {servers.length > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {servers.map((srv) => (
-                    <div
-                      key={srv.address}
-                      className="rounded-xl border border-slate-800 bg-[#101521] px-4 py-3 flex items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-bold text-sm text-white truncate">{srv.name}</div>
-                        <div className="text-xs font-mono text-slate-400 truncate">
-                          {srv.address}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {servers.map((srv) => {
+                    const live = serverStatuses[srv.address.toLowerCase()];
+                    const pingColor =
+                      live?.latencyMs == null
+                        ? "text-slate-400"
+                        : live.latencyMs <= 70
+                        ? "text-emerald-400"
+                        : live.latencyMs <= 160
+                        ? "text-amber-300"
+                        : "text-rose-400";
+
+                    return (
+                      <div
+                        key={srv.address}
+                        className="rounded-xl border border-slate-800 bg-[#101521] p-3.5 flex flex-col justify-between gap-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-start gap-3 min-w-0">
+                            {live?.faviconDataUrl ? (
+                              <img
+                                src={live.faviconDataUrl}
+                                alt={srv.name}
+                                style={{ imageRendering: "pixelated" }}
+                                className="w-12 h-12 rounded-xl border border-slate-700 bg-slate-950 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-12 h-12 rounded-xl border border-slate-800 bg-slate-900 flex items-center justify-center shrink-0">
+                                <Globe className="w-5 h-5 text-cyan-400" />
+                              </div>
+                            )}
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-sm text-white truncate">
+                                  {srv.name}
+                                </span>
+                                {live ? (
+                                  live.online ? (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
+                                      <Wifi className="w-2.5 h-2.5" />
+                                      Online
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/35">
+                                      <WifiOff className="w-2.5 h-2.5" />
+                                      Offline
+                                    </span>
+                                  )
+                                ) : pingingServers ? (
+                                  <span className="text-[10px] text-slate-500">Pinging...</span>
+                                ) : null}
+                              </div>
+
+                              <div className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
+                                {srv.address}
+                              </div>
+
+                              {live?.online && live.motdClean && (
+                                <div
+                                  className="text-[11px] text-slate-300 line-clamp-1 mt-1"
+                                  title={live.motdClean}
+                                >
+                                  {live.motdClean}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+
+                          <button
+                            onClick={async () => {
+                              const next = await invoke<SavedServerEntry[]>(
+                                "remove_profile_server",
+                                {
+                                  profileId: profile.id,
+                                  address: srv.address,
+                                }
+                              );
+                              setServers(next);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer shrink-0"
+                            title="Remove server"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                          <div className="flex items-center gap-3 text-[11px] min-w-0 flex-wrap">
+                            {live?.online ? (
+                              <>
+                                {live.playersOnline != null && (
+                                  <span className="inline-flex items-center gap-1 text-slate-200 font-semibold">
+                                    <Users className="w-3 h-3 text-emerald-400" />
+                                    {live.playersOnline.toLocaleString()}
+                                    {live.playersMax != null
+                                      ? ` / ${live.playersMax.toLocaleString()}`
+                                      : ""}
+                                  </span>
+                                )}
+                                {live.latencyMs != null && (
+                                  <span className={`font-mono font-bold ${pingColor}`}>
+                                    {live.latencyMs} ms
+                                  </span>
+                                )}
+                                {live.versionName && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 truncate max-w-[140px]">
+                                    {live.versionName}
+                                  </span>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[11px] text-slate-500 truncate">
+                                {live?.error || "Click Refresh Status to ping"}
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            disabled={isLaunching}
+                            onClick={() =>
+                              launchInstallation(profile.id, {
+                                kind: "server",
+                                value: srv.address,
+                              })
+                            }
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer shrink-0"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            Join
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={async () => {
-                            const next = await invoke<SavedServerEntry[]>(
-                              "remove_profile_server",
-                              {
-                                profileId: profile.id,
-                                address: srv.address,
-                              }
-                            );
-                            setServers(next);
-                          }}
-                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
-                          title="Remove server"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                        <button
-                          disabled={isLaunching}
-                          onClick={() =>
-                            launchInstallation(profile.id, {
-                              kind: "server",
-                              value: srv.address,
-                            })
-                          }
-                          className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
-                        >
-                          <Play className="w-3 h-3 fill-current" />
-                          Quick Join
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>

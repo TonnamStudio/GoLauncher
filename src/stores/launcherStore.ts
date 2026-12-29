@@ -16,6 +16,7 @@ import type {
   LauncherUpdateInfo,
   MinecraftVersionEntry,
   ModLoaderType,
+  ModPreflightReport,
   ModpackVersionEntry,
   PerformanceHardwareProfile,
   PlayerAccount,
@@ -23,7 +24,13 @@ import type {
   UnifiedSearchItem,
 } from "../types";
 
-export type NavSection = "installations" | "modpacks" | "cloud-sync" | "console" | "settings";
+export type NavSection =
+  | "installations"
+  | "modpacks"
+  | "skins"
+  | "cloud-sync"
+  | "console"
+  | "settings";
 
 export type InstallationSubTab =
   | "mods"
@@ -99,6 +106,11 @@ interface LauncherStore {
   runningProfileId: string | null;
   logs: GameLogEvent[];
   lastCrash: CrashReportAdvice | null;
+  preflightModal: {
+    profileId: string;
+    quickPlay?: QuickPlayTarget;
+    report: ModPreflightReport;
+  } | null;
   toast: { message: string; type: "success" | "error" | "info" } | null;
 
   // Navigation & Modal actions
@@ -142,7 +154,16 @@ interface LauncherStore {
   exportInstallation: (id: string, destPath: string) => Promise<void>;
   reorderInstallations: (orderedIds: string[]) => Promise<void>;
   openFolder: (profileId: string, subfolder?: string) => Promise<void>;
-  launchInstallation: (profileId: string, quickPlay?: QuickPlayTarget) => Promise<void>;
+  runModPreflightScan: (
+    profileId: string,
+    openModalIfIssues?: boolean
+  ) => Promise<ModPreflightReport | null>;
+  dismissPreflightModal: () => void;
+  launchInstallation: (
+    profileId: string,
+    quickPlay?: QuickPlayTarget,
+    skipPreflight?: boolean
+  ) => Promise<void>;
   stopRunningGame: (profileId: string) => Promise<void>;
 
   // In-Installation "+ Add Content" Browser
@@ -229,7 +250,7 @@ let listenersBound = false;
 
 export const useLauncherStore = create<LauncherStore>((set, get) => ({
   isBooting: true,
-  bootStage: "Initializing GoLauncher 1.1.0...",
+  bootStage: "Initializing GoLauncher 1.2.0...",
 
   activeSection: "installations",
   profiles: [],
@@ -246,7 +267,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   installedItems: [],
   checkingUpdates: false,
 
-  launcherVersion: "1.1.0",
+  launcherVersion: "1.2.0",
   launcherUpdate: null,
   checkingLauncherUpdate: false,
   installingLauncherUpdate: false,
@@ -280,6 +301,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   runningProfileId: null,
   logs: [],
   lastCrash: null,
+  preflightModal: null,
   toast: null,
 
   setActiveSection: (section) => {
@@ -623,7 +645,45 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     });
   },
 
-  launchInstallation: async (profileId, quickPlay) => {
+  runModPreflightScan: async (profileId, openModalIfIssues = true) => {
+    try {
+      const report = await invoke<ModPreflightReport>("check_profile_mod_conflicts", {
+        profileId,
+      });
+      if (report.issues.length > 0) {
+        if (openModalIfIssues) {
+          set({ preflightModal: { profileId, report } });
+        }
+      } else if (openModalIfIssues) {
+        get().showToast(
+          `Mod check passed! Scanned ${report.scannedJars} mod(s) with zero conflicts or missing dependencies.`,
+          "success"
+        );
+      }
+      return report;
+    } catch (err) {
+      get().showToast(`Mod scan failed: ${String(err)}`, "error");
+      return null;
+    }
+  },
+
+  dismissPreflightModal: () => set({ preflightModal: null }),
+
+  launchInstallation: async (profileId, quickPlay, skipPreflight = false) => {
+    if (!skipPreflight) {
+      try {
+        const report = await invoke<ModPreflightReport>("check_profile_mod_conflicts", {
+          profileId,
+        });
+        if (report.errorCount > 0) {
+          set({ preflightModal: { profileId, quickPlay, report } });
+          return;
+        }
+      } catch {
+        // Non-blocking: proceed with launch if scan fails
+      }
+    }
+
     set({
       launchingProfileId: profileId,
       loadingModal: { profileId, mode: "launch", minimized: false },
@@ -1166,6 +1226,9 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
       statusLine = s.modpackQuery.trim()
         ? `Searching "${s.modpackQuery.trim()}" on Modrinth & CurseForge`
         : "Exploring Modrinth & CurseForge Hub";
+    } else if (s.activeSection === "skins") {
+      details = "In GoLauncher";
+      statusLine = "Customizing 3D Skin & Capes";
     } else if (s.activeSection === "cloud-sync") {
       details = "In GoLauncher";
       statusLine = "Syncing Installations with Google Drive";

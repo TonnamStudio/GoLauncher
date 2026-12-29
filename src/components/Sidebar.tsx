@@ -16,6 +16,7 @@ import {
   Download,
   Cloud,
   Zap,
+  Shirt,
 } from "lucide-react";
 import { useLauncherStore, type NavSection } from "../stores/launcherStore";
 
@@ -36,6 +37,12 @@ const OPTIONS_MENU: {
     label: "Browse Modpacks",
     sub: "Modrinth & CurseForge",
     icon: PackageSearch,
+  },
+  {
+    id: "skins",
+    label: "Skins & Capes",
+    sub: "3D Wardrobe & Mojang API",
+    icon: Shirt,
   },
   {
     id: "cloud-sync",

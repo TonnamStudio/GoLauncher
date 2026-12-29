@@ -205,6 +205,77 @@ pub struct SavedServerEntry {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ServerLiveStatus {
+    pub address: String,
+    pub online: bool,
+    pub latency_ms: Option<u64>,
+    pub players_online: Option<u32>,
+    pub players_max: Option<u32>,
+    pub version_name: Option<String>,
+    pub motd_clean: String,
+    pub favicon_data_url: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModPreflightIssue {
+    pub severity: String, // "error" | "warning"
+    pub kind: String,     // "conflict" | "missing_dependency" | "loader_mismatch"
+    pub mod_name: String,
+    pub mod_id: String,
+    pub file_name: String,
+    pub installed_item_id: Option<String>,
+    pub target_mod_id: String,
+    pub detail: String,
+    pub suggested_query: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModPreflightReport {
+    pub scanned_jars: usize,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub issues: Vec<ModPreflightIssue>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MinecraftCapeInfo {
+    pub id: String,
+    pub state: String, // "ACTIVE" | "INACTIVE"
+    pub url: String,
+    pub alias: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSkinEntry {
+    pub id: String,
+    pub name: String,
+    pub variant: String, // "classic" | "slim"
+    pub file_path: String,
+    pub data_url: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MinecraftSkinProfile {
+    pub account_type: String,
+    pub username: String,
+    pub uuid: String,
+    pub active_skin_url: Option<String>,
+    pub active_skin_data_url: Option<String>,
+    pub active_variant: String, // "classic" | "slim"
+    pub capes: Vec<MinecraftCapeInfo>,
+    pub active_cape_data_url: Option<String>,
+    pub local_skins: Vec<LocalSkinEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct QuickPlayTarget {
     pub kind: String, // "world" | "server"
     pub value: String,

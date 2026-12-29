@@ -109,6 +109,65 @@ export interface SavedServerEntry {
   address: string;
 }
 
+export interface ServerLiveStatus {
+  address: string;
+  online: boolean;
+  latencyMs?: number | null;
+  playersOnline?: number | null;
+  playersMax?: number | null;
+  versionName?: string | null;
+  motdClean: string;
+  faviconDataUrl?: string | null;
+  error?: string | null;
+}
+
+export interface ModPreflightIssue {
+  severity: "error" | "warning" | string;
+  kind: "conflict" | "missing_dependency" | "loader_mismatch" | string;
+  modName: string;
+  modId: string;
+  fileName: string;
+  installedItemId?: string | null;
+  targetModId: string;
+  detail: string;
+  suggestedQuery?: string | null;
+}
+
+export interface ModPreflightReport {
+  scannedJars: number;
+  errorCount: number;
+  warningCount: number;
+  issues: ModPreflightIssue[];
+}
+
+export interface MinecraftCapeInfo {
+  id: string;
+  state: "ACTIVE" | "INACTIVE" | string;
+  url: string;
+  alias: string;
+}
+
+export interface LocalSkinEntry {
+  id: string;
+  name: string;
+  variant: "classic" | "slim" | string;
+  filePath: string;
+  dataUrl: string;
+  createdAt: string;
+}
+
+export interface MinecraftSkinProfile {
+  accountType: "microsoft" | "offline" | string;
+  username: string;
+  uuid: string;
+  activeSkinUrl?: string | null;
+  activeSkinDataUrl?: string | null;
+  activeVariant: "classic" | "slim" | string;
+  capes: MinecraftCapeInfo[];
+  activeCapeDataUrl?: string | null;
+  localSkins: LocalSkinEntry[];
+}
+
 export interface QuickPlayTarget {
   kind: "world" | "server";
   value: string;
