@@ -7,12 +7,12 @@
 **Unified Minecraft Launcher — All Mods, Modpacks, Modloaders & Cloud Sync in One Place**  
 *Built by Tonnam Studio*
 
-[![Version](https://img.shields.io/badge/version-1.0.3-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
-[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.0.3_x64-setup.exe)
+[![Version](https://img.shields.io/badge/version-1.1.0-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.1.0_x64-setup.exe)
 [![Built With](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React%2019-f59e0b?style=for-the-badge)](https://v2.tauri.app/)
 [![Companion App](https://img.shields.io/badge/Android-GoLauncher%20Mobile-8b5cf6?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher-Mobile)
 
-[**⬇ Download GoLauncher 1.0.3 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
+[**⬇ Download GoLauncher 1.1.0 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
 
 </div>
 
@@ -28,6 +28,7 @@
 
 | Feature | Description |
 | :--- | :--- |
+| **⚡ Performance Mode (Zero-Visual-Loss Optimizer)** | One-click Performance Mode switch in the sidebar & Settings engineered to push older/low-end laptops (such as 1st-gen Intel Core i5) and desktops to maximum FPS — **without downloading any mods and without changing any in-game graphics or resolution settings**. Locks Windows NT Kernel timer to `0.5 ms`, switches to Ultimate/High Performance Power Plan, disables Windows EcoQoS Power Throttling & Xbox Game Bar DVR, boosts Minecraft JVM to `HIGH_PRIORITY_CLASS`, enables extreme HotSpot C2 JIT (`AlwaysActAsServerClassMachine`, `-DontCompileHugeMethods`, `TrustFinalNonStaticFields`, `UseVectorCmov`, `MaxInlineLevel=15`), uses Zero-Barrier `ParallelGC` (or Generational ZGC) + `LWJGL NoChecks`, registers High-Performance GPU + disables DWM Fullscreen Optimizations, and temporarily throttles & trims RAM of background apps (Chrome/Edge/Discord/OneDrive/WebView2). Every OS setting is cleanly restored when Minecraft exits. |
 | **☁️ 1-Click Google Drive Cloud Sync** | Sign in with Google in one click and sync installations to `My Drive / GoLauncher Sync` across **PC ↔ PC** and **PC ↔ Mobile**. Smart Sync packs your manifest, game settings (`options.txt`, `servers.dat`, `hotbar.nbt`), mod configs, mod data (Xaero's Map/Waypoints, JourneyMap, VoxelMap, schematics, etc.), custom local mods, and optional Worlds (`saves/`), while re-downloading Modrinth/CurseForge mods directly from official CDNs to save 90%+ Drive space. |
 | **🌐 Unified Content Hub** | Search and install **Mods, Modpacks, Resource Packs, Shaders, Worlds & Datapacks** from **Modrinth + CurseForge + GitHub Releases** simultaneously with Cross-Platform Deduplication and specific version selection. |
 | **🔗 Cross-Source Dependencies** | Automatically resolves and downloads required mod dependencies across platforms. |
@@ -53,7 +54,7 @@
 
 ## 📥 Installation
 
-1. Download [**`GoLauncher_1.0.3_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
+1. Download [**`GoLauncher_1.1.0_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
 2. Run the setup executable — GoLauncher installs per-user with no admin friction and creates Desktop & Start Menu shortcuts automatically.
 3. Future updates can be installed directly inside GoLauncher in a single click using the **Update** button in the bottom-left sidebar.
 

@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Download,
   Cloud,
+  Zap,
 } from "lucide-react";
 import { useLauncherStore, type NavSection } from "../stores/launcherStore";
 
@@ -76,11 +77,14 @@ export function Sidebar() {
   const checkingLauncherUpdate = useLauncherStore((s) => s.checkingLauncherUpdate);
   const checkLauncherUpdate = useLauncherStore((s) => s.checkLauncherUpdate);
   const openUpdateModal = useLauncherStore((s) => s.openUpdateModal);
+  const settings = useLauncherStore((s) => s.settings);
+  const togglePerformanceMode = useLauncherStore((s) => s.togglePerformanceMode);
 
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   const activeAccount = accounts.find((a) => a.isActive);
   const runningProfile = profiles.find((p) => p.id === runningProfileId);
+  const perfEnabled = settings?.performanceMode ?? false;
 
   return (
     <aside className="w-60 shrink-0 bg-[#0d1017] border-r border-slate-800/90 flex flex-col justify-between p-3 select-none relative">
@@ -132,8 +136,54 @@ export function Sidebar() {
         </nav>
       </div>
 
-      {/* Bottom Status, 1-Click Updater & Quick Account Switcher */}
+      {/* Bottom Status, Performance Mode Switch, 1-Click Updater & Quick Account Switcher */}
       <div className="space-y-2 relative">
+        {/* 1-Click Performance Mode Switch */}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={perfEnabled}
+          onClick={() => togglePerformanceMode(!perfEnabled)}
+          className={`w-full rounded-xl p-2.5 border flex items-center justify-between gap-2 text-left transition cursor-pointer ${
+            perfEnabled
+              ? "bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-cyan-500/10 border-amber-400/50 shadow-lg shadow-amber-500/10"
+              : "bg-slate-900/75 hover:bg-slate-800/90 border-slate-800"
+          }`}
+          title="Pure OS, CPU, JVM C2 JIT, GPU & Background-App Optimizer for Max FPS (never downloads mods or edits game settings)"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition ${
+                perfEnabled
+                  ? "bg-amber-400 text-slate-950 shadow-md shadow-amber-400/30"
+                  : "bg-slate-800 text-slate-400"
+              }`}
+            >
+              <Zap className="w-4 h-4 fill-current" />
+            </div>
+            <div className="min-w-0">
+              <div
+                className={`text-xs font-extrabold truncate ${
+                  perfEnabled ? "text-amber-300" : "text-slate-200"
+                }`}
+              >
+                Performance Mode
+              </div>
+              <div className="text-[10px] text-slate-400 truncate">
+                {perfEnabled ? "OS + JIT + GPU Boost ON" : "Zero Visual Loss • Max FPS"}
+              </div>
+            </div>
+          </div>
+
+          <div
+            className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 flex items-center ${
+              perfEnabled ? "bg-amber-400 justify-end" : "bg-slate-700 justify-start"
+            }`}
+          >
+            <div className="w-4 h-4 rounded-full bg-slate-950 shadow-sm" />
+          </div>
+        </button>
+
         {launcherUpdate?.hasUpdate ? (
           <div className="w-full rounded-xl bg-gradient-to-r from-emerald-500/20 to-cyan-500/15 border border-emerald-400/45 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">

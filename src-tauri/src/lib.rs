@@ -7,6 +7,7 @@ pub mod discord;
 pub mod launcher;
 pub mod models;
 pub mod paths;
+pub mod performance;
 pub mod runtime;
 pub mod updater;
 
@@ -43,9 +44,9 @@ use launcher::vanilla::{
 };
 use models::{
     CloudInstallationEntry, ContentType, GameProfile, GoogleDriveStatus, InstalledContent,
-    LauncherSettings, ModLoaderType, ModpackVersionEntry, PlayerAccount, PrismInstanceCandidate,
-    ProjectDetailsInfo, QuickPlayTarget, SavedServerEntry, ScreenshotEntry, UnifiedSearchItem,
-    WorldSaveEntry,
+    LauncherSettings, ModLoaderType, ModpackVersionEntry, PerformanceHardwareProfile,
+    PlayerAccount, PrismInstanceCandidate, ProjectDetailsInfo, QuickPlayTarget, SavedServerEntry,
+    ScreenshotEntry, UnifiedSearchItem, WorldSaveEntry,
 };
 use paths::LauncherPaths;
 use runtime::downloader::{download_single_file, emit_progress, DownloadTaskItem};
@@ -176,6 +177,11 @@ async fn delete_cloud_installation(
 #[tauri::command]
 fn get_settings(state: State<'_, Arc<AppState>>) -> Result<LauncherSettings, String> {
     state.db.get_settings().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_performance_hardware_info() -> PerformanceHardwareProfile {
+    performance::detect_hardware_profile()
 }
 
 #[tauri::command]
@@ -1234,7 +1240,7 @@ pub fn run() {
     }
 
     let http = reqwest::Client::builder()
-        .user_agent("TonnamStudio/GoLauncher/1.0.3 (https://github.com/TonnamStudio/GoLauncher)")
+        .user_agent("TonnamStudio/GoLauncher/1.1.0 (https://github.com/TonnamStudio/GoLauncher)")
         .pool_max_idle_per_host(64)
         .tcp_nodelay(true)
         .connect_timeout(Duration::from_secs(12))
@@ -1270,6 +1276,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            get_performance_hardware_info,
             update_discord_presence,
             list_profiles,
             create_profile,
@@ -1333,7 +1340,7 @@ pub fn run() {
             delete_cloud_installation,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GoLauncher 1.0.3");
+        .expect("error while running GoLauncher 1.1.0");
 }
 
 #[cfg(test)]
@@ -1430,12 +1437,12 @@ mod tests {
     #[test]
     fn test_github_updater_semver_comparison() {
         use crate::updater::{current_launcher_version, is_newer_version, parse_semver_tuple};
-        assert_eq!(current_launcher_version(), "1.0.3");
-        assert_eq!(parse_semver_tuple("v1.0.4"), (1, 0, 4));
-        assert!(is_newer_version("1.0.3", "v1.0.4"));
-        assert!(is_newer_version("1.0.3", "1.1.0"));
-        assert!(!is_newer_version("1.0.3", "v1.0.3"));
-        assert!(!is_newer_version("1.0.3", "1.0.2"));
+        assert_eq!(current_launcher_version(), "1.1.0");
+        assert_eq!(parse_semver_tuple("v1.1.1"), (1, 1, 1));
+        assert!(is_newer_version("1.1.0", "v1.1.1"));
+        assert!(is_newer_version("1.1.0", "1.2.0"));
+        assert!(!is_newer_version("1.1.0", "v1.1.0"));
+        assert!(!is_newer_version("1.1.0", "1.0.3"));
     }
 
     #[test]

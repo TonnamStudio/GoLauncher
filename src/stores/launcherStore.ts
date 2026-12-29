@@ -17,6 +17,7 @@ import type {
   MinecraftVersionEntry,
   ModLoaderType,
   ModpackVersionEntry,
+  PerformanceHardwareProfile,
   PlayerAccount,
   QuickPlayTarget,
   UnifiedSearchItem,
@@ -51,6 +52,7 @@ interface LauncherStore {
 
   accounts: PlayerAccount[];
   settings: LauncherSettings | null;
+  hardwareProfile: PerformanceHardwareProfile | null;
   mcVersions: MinecraftVersionEntry[];
   includeSnapshots: boolean;
   javaStatuses: JavaRuntimeStatus[];
@@ -199,7 +201,9 @@ interface LauncherStore {
   switchAccount: (id: string) => Promise<void>;
   deleteAccount: (id: string) => Promise<void>;
   reloadAccounts: () => Promise<void>;
-  updateSettings: (next: LauncherSettings) => Promise<void>;
+  updateSettings: (next: LauncherSettings, silent?: boolean) => Promise<void>;
+  togglePerformanceMode: (enabled: boolean) => Promise<void>;
+  loadHardwareProfile: () => Promise<void>;
   refreshJavaStatuses: () => Promise<void>;
   installJava: (major: number) => Promise<void>;
   checkLauncherUpdate: (silent?: boolean, customRepo?: string) => Promise<void>;
@@ -225,7 +229,7 @@ let listenersBound = false;
 
 export const useLauncherStore = create<LauncherStore>((set, get) => ({
   isBooting: true,
-  bootStage: "Initializing GoLauncher 1.0.3...",
+  bootStage: "Initializing GoLauncher 1.1.0...",
 
   activeSection: "installations",
   profiles: [],
@@ -234,6 +238,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
 
   accounts: [],
   settings: null,
+  hardwareProfile: null,
   mcVersions: [],
   includeSnapshots: false,
   javaStatuses: [],
@@ -241,7 +246,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   installedItems: [],
   checkingUpdates: false,
 
-  launcherVersion: "1.0.3",
+  launcherVersion: "1.1.0",
   launcherUpdate: null,
   checkingLauncherUpdate: false,
   installingLauncherUpdate: false,
@@ -455,6 +460,10 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
 
       invoke<string>("get_launcher_version")
         .then((v) => set({ launcherVersion: v }))
+        .catch(() => {});
+
+      invoke<PerformanceHardwareProfile>("get_performance_hardware_info")
+        .then((hardwareProfile) => set({ hardwareProfile }))
         .catch(() => {});
 
       get().checkLauncherUpdate(true);
@@ -1046,13 +1055,45 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
     set({ accounts });
   },
 
-  updateSettings: async (next) => {
+  updateSettings: async (next, silent = false) => {
     try {
       await invoke("save_settings", { settings: next });
       set({ settings: next });
-      get().showToast("Settings saved!", "success");
+      if (!silent) {
+        get().showToast("Settings saved!", "success");
+      }
     } catch (err) {
       get().showToast(String(err), "error");
+    }
+  },
+
+  togglePerformanceMode: async (enabled) => {
+    const current = get().settings;
+    if (!current) return;
+    const next: LauncherSettings = { ...current, performanceMode: enabled };
+    set({ settings: next });
+    try {
+      await invoke("save_settings", { settings: next });
+      get().showToast(
+        enabled
+          ? "Performance Mode ON — OS, JVM, GPU & FPS optimizations active on launch!"
+          : "Performance Mode OFF — Standard launch settings restored",
+        enabled ? "success" : "info"
+      );
+    } catch (err) {
+      set({ settings: current });
+      get().showToast(String(err), "error");
+    }
+  },
+
+  loadHardwareProfile: async () => {
+    try {
+      const hardwareProfile = await invoke<PerformanceHardwareProfile>(
+        "get_performance_hardware_info"
+      );
+      set({ hardwareProfile });
+    } catch {
+      // ignore
     }
   },
 

@@ -9,6 +9,10 @@ use crate::models::{
     QuickPlayTarget,
 };
 use crate::paths::LauncherPaths;
+use crate::performance::{
+    build_performance_jvm_args, configure_gpu_and_driver_env, detect_hardware_profile,
+    filter_non_conflicting_user_jvm_args, PerformanceSessionGuard,
+};
 use crate::runtime::downloader::emit_progress;
 use crate::runtime::java_manager::{ensure_java_runtime, required_java_major};
 use regex::Regex;
@@ -72,15 +76,16 @@ pub async fn launch_profile_process(
     .await?;
 
     // 2. Ensure required Java runtime (8 / 17 / 21 / 25)
+    let resolved_java_major = vanilla_json
+        .pointer("/javaVersion/majorVersion")
+        .and_then(|v| v.as_u64())
+        .map(|m| m as u32)
+        .unwrap_or_else(|| required_java_major(&profile.game_version));
+
     let java_exe = if let Some(ref custom) = profile.java_path.as_ref().filter(|s| !s.is_empty()) {
         PathBuf::from(custom)
     } else {
-        let major = vanilla_json
-            .pointer("/javaVersion/majorVersion")
-            .and_then(|v| v.as_u64())
-            .map(|m| m as u32)
-            .unwrap_or_else(|| required_java_major(&profile.game_version));
-        ensure_java_runtime(&app, &client, &paths, major).await?
+        ensure_java_runtime(&app, &client, &paths, resolved_java_major).await?
     };
 
     // 3. Prepare Modloader & merge Version JSON
@@ -158,23 +163,49 @@ pub async fn launch_profile_process(
     );
 
     let mut full_args: Vec<String> = Vec::new();
+    let mut perf_console_notes: Vec<String> = Vec::new();
 
-    // Memory & Custom JVM flags
-    let mem_mb = if profile.memory_mb >= 1024 {
+    // Memory & Custom JVM flags (Pure OS + HotSpot C2 JIT + Zero-Barrier GC when Performance Mode is enabled;
+    // NEVER modifies game options.txt, resolution, visuals, or mods!)
+    let requested_mem_mb = if profile.memory_mb >= 1024 {
         profile.memory_mb
     } else {
         settings.default_memory_mb.max(2048)
     };
-    full_args.push(format!("-Xmx{mem_mb}M"));
-    full_args.push(format!("-Xms{}M", (mem_mb / 2).clamp(512, 2048)));
 
     let extra_jvm = profile
         .jvm_args
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or(&settings.custom_jvm_args);
-    for flag in extra_jvm.split_whitespace() {
-        full_args.push(flag.to_string());
+
+    if settings.performance_mode {
+        let hw = detect_hardware_profile();
+        let gc_profile = settings.perf_gc_profile.as_str();
+
+        let (xmx_mb, xms_mb, perf_flags) =
+            build_performance_jvm_args(resolved_java_major, requested_mem_mb, &hw, gc_profile);
+        full_args.extend(perf_flags);
+        full_args.extend(filter_non_conflicting_user_jvm_args(extra_jvm));
+
+        perf_console_notes.push(format!(
+            "[GoLauncher Performance Mode] Active [{} | {} tier | {} | {}C/{}T | {} MB RAM] -> Heap {}M-{}M, Java {}, C2 JIT + LWJGL NoChecks=true (game settings & visuals untouched)",
+            gc_profile.to_uppercase(),
+            hw.tier.to_uppercase(),
+            hw.cpu_name,
+            hw.physical_cores,
+            hw.logical_cores,
+            hw.total_ram_mb,
+            xms_mb,
+            xmx_mb,
+            resolved_java_major
+        ));
+    } else {
+        full_args.push(format!("-Xmx{requested_mem_mb}M"));
+        full_args.push(format!("-Xms{}M", (requested_mem_mb / 2).clamp(512, 2048)));
+        for flag in extra_jvm.split_whitespace() {
+            full_args.push(flag.to_string());
+        }
     }
 
     // Version JSON JVM arguments (modern 1.13+ & Forge/NeoForge module flags!)
@@ -261,6 +292,13 @@ pub async fn launch_profile_process(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    if settings.performance_mode {
+        configure_gpu_and_driver_env(&mut cmd, &java_exe);
+        perf_console_notes.push(
+            "[GoLauncher Performance Mode] Registered High-Performance GPU preference & OpenGL threaded shader cache".to_string(),
+        );
+    }
+
     #[cfg(target_os = "windows")]
     {
         cmd.creation_flags(0x08000000); // Hide raw console window; Go Launcher streams live logs!
@@ -275,6 +313,21 @@ pub async fn launch_profile_process(
                 java_exe
             ));
         }
+    };
+
+    let perf_guard = if settings.performance_mode {
+        let guard = PerformanceSessionGuard::activate(
+            &app,
+            child.id(),
+            settings.perf_minimize_launcher,
+            settings.perf_throttle_background,
+        );
+        for note in &guard.applied_notes {
+            perf_console_notes.push(format!("[GoLauncher Performance Mode] {note}"));
+        }
+        Some(guard)
+    } else {
+        None
     };
 
     discord.set_game_presence(GamePresenceState {
@@ -297,7 +350,11 @@ pub async fn launch_profile_process(
         &app,
         "launch-done",
         &format!("{} Started", profile.name),
-        "Minecraft is running",
+        if settings.performance_mode {
+            "Minecraft is running (Performance Mode Active)"
+        } else {
+            "Minecraft is running"
+        },
         100,
         100,
         true,
@@ -310,6 +367,10 @@ pub async fn launch_profile_process(
 
     // Shared recent log buffer for Smart Crash Analyzer
     let recent_logs = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+
+    for note in perf_console_notes {
+        record_and_emit_log(&app, &profile_id, &note, false, &recent_logs);
+    }
 
     if let Some(out) = stdout {
         let app_c = app.clone();
@@ -343,6 +404,9 @@ pub async fn launch_profile_process(
     let discord_exit = Arc::clone(&discord);
     tokio::spawn(async move {
         let status = child.wait().await;
+        if let Some(guard) = perf_guard {
+            guard.restore(&app_exit);
+        }
         discord_exit.clear_game_presence();
         let code = status.ok().and_then(|s| s.code()).unwrap_or(-1);
         let elapsed_secs = started_at.elapsed().as_secs();

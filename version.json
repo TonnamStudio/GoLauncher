@@ -1,8 +1,8 @@
 {
-    "version":  "1.0.3",
-    "title":  "GoLauncher 1.0.3",
-    "notes":  "GoLauncher 1.0.3 official update.",
-    "publishedAt":  "2026-12-27",
-    "assetName":  "GoLauncher_1.0.3_x64-setup.exe",
-    "installerUrl":  "https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe"
+    "version":  "1.1.0",
+    "title":  "GoLauncher 1.1.0",
+    "notes":  "GoLauncher 1.1.0 official update.",
+    "publishedAt":  "2026-12-29",
+    "assetName":  "GoLauncher_1.1.0_x64-setup.exe",
+    "installerUrl":  "https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.1.0_x64-setup.exe"
 }

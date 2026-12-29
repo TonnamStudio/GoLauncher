@@ -267,6 +267,35 @@ pub struct LauncherSettings {
     pub custom_jvm_args: String,
     pub data_dir: String,
     pub total_system_memory_mb: u32,
+    #[serde(default)]
+    pub performance_mode: bool,
+    #[serde(default = "default_perf_gc_profile")]
+    pub perf_gc_profile: String, // "max_fps" | "low_stutter"
+    #[serde(default = "default_true")]
+    pub perf_throttle_background: bool,
+    #[serde(default = "default_true")]
+    pub perf_minimize_launcher: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_perf_gc_profile() -> String {
+    "max_fps".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PerformanceHardwareProfile {
+    pub cpu_name: String,
+    pub physical_cores: usize,
+    pub logical_cores: usize,
+    pub total_ram_mb: u32,
+    pub available_ram_mb: u32,
+    pub tier: String, // "low_end" | "mid" | "high"
+    pub recommended_mem_mb: u32,
+    pub active_optimizations: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

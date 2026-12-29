@@ -163,6 +163,21 @@ export interface LauncherSettings {
   customJvmArgs: string;
   dataDir: string;
   totalSystemMemoryMb: number;
+  performanceMode: boolean;
+  perfGcProfile: "max_fps" | "low_stutter" | string;
+  perfThrottleBackground: boolean;
+  perfMinimizeLauncher: boolean;
+}
+
+export interface PerformanceHardwareProfile {
+  cpuName: string;
+  physicalCores: number;
+  logicalCores: number;
+  totalRamMb: number;
+  availableRamMb: number;
+  tier: "low_end" | "mid" | "high" | string;
+  recommendedMemMb: number;
+  activeOptimizations: string[];
 }
 
 export interface DownloadProgressEvent {

@@ -123,6 +123,10 @@ impl Database {
                 "-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC".to_string(),
             ),
             ("data_dir", data_dir_str.to_string()),
+            ("performance_mode", "false".to_string()),
+            ("perf_gc_profile", "max_fps".to_string()),
+            ("perf_throttle_background", "true".to_string()),
+            ("perf_minimize_launcher", "true".to_string()),
         ];
 
         for (k, v) in defaults {
@@ -197,6 +201,23 @@ impl Database {
             custom_jvm_args: map.get("custom_jvm_args").cloned().unwrap_or_default(),
             data_dir: map.get("data_dir").cloned().unwrap_or_default(),
             total_system_memory_mb,
+            performance_mode: map
+                .get("performance_mode")
+                .map(|v| v == "true")
+                .unwrap_or(false),
+            perf_gc_profile: map
+                .get("perf_gc_profile")
+                .cloned()
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "max_fps".to_string()),
+            perf_throttle_background: map
+                .get("perf_throttle_background")
+                .map(|v| v != "false")
+                .unwrap_or(true),
+            perf_minimize_launcher: map
+                .get("perf_minimize_launcher")
+                .map(|v| v != "false")
+                .unwrap_or(true),
         })
     }
 
@@ -218,6 +239,16 @@ impl Database {
             ("enable_discord_rpc", s.enable_discord_rpc.to_string()),
             ("discord_client_id", s.discord_client_id.clone()),
             ("custom_jvm_args", s.custom_jvm_args.clone()),
+            ("performance_mode", s.performance_mode.to_string()),
+            ("perf_gc_profile", s.perf_gc_profile.clone()),
+            (
+                "perf_throttle_background",
+                s.perf_throttle_background.to_string(),
+            ),
+            (
+                "perf_minimize_launcher",
+                s.perf_minimize_launcher.to_string(),
+            ),
         ];
         for (k, v) in entries {
             conn.execute(
