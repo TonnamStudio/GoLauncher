@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
 use std::process::Command;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::AppHandle;
 
 pub const DEFAULT_GITHUB_REPO: &str = "TonnamStudio/GoLauncher";
@@ -69,8 +70,19 @@ async fn check_repo_version_json(
     repo: &str,
     current: &str,
 ) -> Option<LauncherUpdateInfo> {
-    let raw_url = format!("https://raw.githubusercontent.com/{repo}/main/version.json");
-    let resp = client.get(&raw_url).send().await.ok()?;
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let raw_url = format!("https://raw.githubusercontent.com/{repo}/main/version.json?t={ts}");
+    let resp = client
+        .get(&raw_url)
+        .header("Cache-Control", "no-cache")
+        .header("Pragma", "no-cache")
+        .timeout(Duration::from_secs(12))
+        .send()
+        .await
+        .ok()?;
     if !resp.status().is_success() {
         return None;
     }
@@ -139,6 +151,8 @@ pub async fn check_github_launcher_update(
         client
             .get(&api_url)
             .header("Accept", "application/vnd.github+json")
+            .header("Cache-Control", "no-cache")
+            .timeout(Duration::from_secs(12))
             .send(),
         check_repo_version_json(client, repo, &current)
     );
@@ -264,23 +278,41 @@ pub async fn download_and_run_launcher_update(
         })
         .collect();
     let installer_path = updates_dir.join(&safe_name);
+    // Always remove any previously cached installer with the same filename so hotfix rebuilds download fresh
+    if installer_path.exists() {
+        let _ = fs::remove_file(&installer_path);
+    }
 
-    download_single_file_with_progress(
-        app,
-        client,
-        "launcher-self-update",
-        "Updating GoLauncher",
-        &safe_name,
-        &DownloadTaskItem {
-            url: download_url.to_string(),
-            dest: installer_path.clone(),
-            sha1: None,
-            sha512: None,
-            expected_size: None,
-            fast_exist_check: false,
-        },
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let fresh_url = if download_url.contains('?') {
+        format!("{download_url}&t={ts}")
+    } else {
+        format!("{download_url}?t={ts}")
+    };
+
+    tokio::time::timeout(
+        Duration::from_secs(120),
+        download_single_file_with_progress(
+            app,
+            client,
+            "launcher-self-update",
+            "Updating GoLauncher",
+            &safe_name,
+            &DownloadTaskItem {
+                url: fresh_url,
+                dest: installer_path.clone(),
+                sha1: None,
+                sha512: None,
+                expected_size: None,
+                fast_exist_check: false,
+            },
+        ),
     )
-    .await?;
+    .await
+    .map_err(|_| anyhow::anyhow!("Update download timed out after 120 seconds. Please check your connection and retry."))??;
 
     if safe_name.to_lowercase().ends_with(".msi") {
         let mut cmd = Command::new("powershell");
