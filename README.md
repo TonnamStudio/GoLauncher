@@ -4,14 +4,15 @@
 
 # GoLauncher
 
-**Unified Minecraft Launcher — All Mods, Modpacks & Modloaders in One Place**  
+**Unified Minecraft Launcher — All Mods, Modpacks, Modloaders & Cloud Sync in One Place**  
 *Built by Tonnam Studio*
 
 [![Version](https://img.shields.io/badge/version-1.0.3-10b981?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-0ea5e9?style=for-the-badge)](installer/GoLauncher_1.0.3_x64-setup.exe)
 [![Built With](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20React%2019-f59e0b?style=for-the-badge)](https://v2.tauri.app/)
+[![Companion App](https://img.shields.io/badge/Android-GoLauncher%20Mobile-8b5cf6?style=for-the-badge)](https://github.com/TonnamStudio/GoLauncher-Mobile)
 
-[**⬇ Download GoLauncher 1.0.3 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
+[**⬇ Download GoLauncher 1.0.3 Setup (.exe)**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) · [**GitHub Releases**](https://github.com/TonnamStudio/GoLauncher/releases) · [**GoLauncher Mobile (Android)**](https://github.com/TonnamStudio/GoLauncher-Mobile) · [**Report an Issue**](https://github.com/TonnamStudio/GoLauncher/issues)
 
 </div>
 
@@ -19,7 +20,7 @@
 
 ## ✨ Overview
 
-**GoLauncher** is a fast, lightweight, all-in-one Minecraft Launcher built with **Tauri v2 (Rust)** and **React 19**. It combines the streamlined two-pane workflow of **CurseForge** and **Prism Launcher** into a single native desktop experience — letting you discover, install, and manage content from every major Minecraft platform without bloat.
+**GoLauncher** is a fast, lightweight, all-in-one Minecraft: Java Edition Launcher built with **Tauri v2 (Rust)** and **React 19**. It combines the clean two-pane workflow of **CurseForge** and **Prism Launcher** with **1-Click Google Drive Cloud Sync**, letting you seamlessly sync your installations, mods, configs, map data, and worlds across **PC ↔ PC** and **PC ↔ Android** (with [GoLauncher Mobile](https://github.com/TonnamStudio/GoLauncher-Mobile)).
 
 ---
 
@@ -27,6 +28,7 @@
 
 | Feature | Description |
 | :--- | :--- |
+| **☁️ 1-Click Google Drive Cloud Sync** | Sign in with Google in one click and sync installations to `My Drive / GoLauncher Sync` across **PC ↔ PC** and **PC ↔ Mobile**. Smart Sync packs your manifest, game settings (`options.txt`, `servers.dat`, `hotbar.nbt`), mod configs, mod data (Xaero's Map/Waypoints, JourneyMap, VoxelMap, schematics, etc.), custom local mods, and optional Worlds (`saves/`), while re-downloading Modrinth/CurseForge mods directly from official CDNs to save 90%+ Drive space. |
 | **🌐 Unified Content Hub** | Search and install **Mods, Modpacks, Resource Packs, Shaders, Worlds & Datapacks** from **Modrinth + CurseForge + GitHub Releases** simultaneously with Cross-Platform Deduplication and specific version selection. |
 | **🔗 Cross-Source Dependencies** | Automatically resolves and downloads required mod dependencies across platforms. |
 | **⚙️ Every Modloader & Version** | Native launch engine for **Vanilla, Fabric, Quilt, NeoForge, and Forge** — supporting legacy `1.8.9` / `1.12.2` through `1.21.x` and **Minecraft `26.x+`**. |
@@ -40,6 +42,15 @@
 
 ---
 
+## ☁️ How Cloud Sync (PC ↔ PC & PC ↔ Mobile) Works
+
+1. Open the **Cloud Sync** tab in the left sidebar and click **Sign in with Google**.
+2. Click **Upload** (or **Update Cloud**) on any installation — toggle **Include Worlds** if you also want to sync your `saves/` folder.
+3. On another PC running **GoLauncher** or an Android phone running [**GoLauncher Mobile**](https://github.com/TonnamStudio/GoLauncher-Mobile), sign in with the same Google account and click **Download / Sync Down**.
+4. GoLauncher automatically restores your settings, mod configs, map/waypoint data, servers, custom mods, and worlds, while preserving each device's own RAM and renderer settings!
+
+---
+
 ## 📥 Installation
 
 1. Download [**`GoLauncher_1.0.3_x64-setup.exe`**](https://github.com/TonnamStudio/GoLauncher/raw/main/installer/GoLauncher_1.0.3_x64-setup.exe) (or grab the latest installer from [**Releases**](https://github.com/TonnamStudio/GoLauncher/releases)).
@@ -50,7 +61,7 @@
 
 ## 🛠️ Tech Stack
 
-- **Core Engine (Backend)**: Rust (`tokio`, `reqwest` with `rustls`, `rusqlite` bundled WAL SQLite, `zip`, `sha1`/`sha2`, Windows Named Pipe Discord IPC)
+- **Core Engine (Backend)**: Rust (`tokio`, `reqwest` with `rustls`, `rusqlite` bundled WAL SQLite, `zip`, `sha1`/`sha2`, Google OAuth 2.0 PKCE + Drive v3 Resumable Upload API, Windows Named Pipe Discord IPC)
 - **Desktop Runtime**: Tauri v2 (`WebView2`)
 - **Frontend UI**: React 19, TypeScript, Zustand, Tailwind CSS v4, Lucide Icons
 
@@ -74,6 +85,7 @@ npm.cmd run tauri dev
 cargo test --manifest-path src-tauri/Cargo.toml --lib
 
 # Build optimized Windows installers (.exe & .msi)
+# (Optional: set GOLAUNCHER_GOOGLE_CLIENT_ID & GOLAUNCHER_GOOGLE_CLIENT_SECRET for built-in 1-click Google Drive Sync)
 npx.cmd tauri build
 ```
 
