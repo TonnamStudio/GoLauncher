@@ -28,6 +28,7 @@ export type NavSection =
   | "installations"
   | "modpacks"
   | "skins"
+  | "music"
   | "cloud-sync"
   | "console"
   | "settings";
@@ -38,6 +39,7 @@ export type InstallationSubTab =
   | "resourcepacks"
   | "shaders"
   | "worlds"
+  | "configs"
   | "screenshots"
   | "instance-settings"
   | "logs";
@@ -153,6 +155,15 @@ interface LauncherStore {
   duplicateInstallation: (id: string) => Promise<void>;
   exportInstallation: (id: string, destPath: string) => Promise<void>;
   reorderInstallations: (orderedIds: string[]) => Promise<void>;
+  setProfileGroup: (id: string, groupName: string | null) => Promise<void>;
+  setProfileAutoBackup: (id: string, enabled: boolean) => Promise<void>;
+  createDesktopShortcut: (id: string) => Promise<void>;
+  importExternalInstances: (
+    source: string,
+    selectedIds: string[],
+    customRoot?: string | null
+  ) => Promise<void>;
+  disableCulpritModAndRelaunch: (profileId: string, modHint: string) => Promise<void>;
   openFolder: (profileId: string, subfolder?: string) => Promise<void>;
   runModPreflightScan: (
     profileId: string,
@@ -227,6 +238,7 @@ interface LauncherStore {
   loadHardwareProfile: () => Promise<void>;
   refreshJavaStatuses: () => Promise<void>;
   installJava: (major: number) => Promise<void>;
+  installGraalvm: (major: number) => Promise<void>;
   checkLauncherUpdate: (silent?: boolean, customRepo?: string) => Promise<void>;
   installLauncherUpdate: () => Promise<void>;
   openUpdateModal: () => void;
@@ -250,7 +262,7 @@ let listenersBound = false;
 
 export const useLauncherStore = create<LauncherStore>((set, get) => ({
   isBooting: true,
-  bootStage: "Initializing GoLauncher 1.2.1...",
+  bootStage: "Initializing GoLauncher 1.3.0...",
 
   activeSection: "installations",
   profiles: [],
@@ -267,7 +279,7 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
   installedItems: [],
   checkingUpdates: false,
 
-  launcherVersion: "1.2.1",
+  launcherVersion: "1.3.0",
   launcherUpdate: null,
   checkingLauncherUpdate: false,
   installingLauncherUpdate: false,
@@ -408,6 +420,17 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
         }));
       });
 
+      listen<GameLogEvent[]>("game-log-batch", (ev) => {
+        const batch = ev.payload;
+        if (!batch || batch.length === 0) return;
+        set((s) => {
+          const combined = [...s.logs, ...batch];
+          return {
+            logs: combined.length > 600 ? combined.slice(-500) : combined,
+          };
+        });
+      });
+
       listen<{ profileId: string; status: string; exitCode?: number }>("game-status", (ev) => {
         if (ev.payload.status === "running") {
           set({
@@ -489,6 +512,15 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
         .catch(() => {});
 
       get().checkLauncherUpdate(true);
+
+      // If launched via Windows Desktop Shortcut (`--launch-profile <id>`), auto-launch that installation!
+      invoke<string | null>("consume_startup_launch_profile")
+        .then((targetId) => {
+          if (targetId && profiles.some((p) => p.id === targetId)) {
+            get().launchInstallation(targetId);
+          }
+        })
+        .catch(() => {});
     } catch (err) {
       set({ isBooting: false });
       get().showToast(`Failed to initialize launcher: ${String(err)}`, "error");
@@ -613,6 +645,93 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
       get().showToast("Installation exported successfully!", "success");
     } catch (err) {
       get().showToast(`Export failed: ${String(err)}`, "error");
+    }
+  },
+
+  setProfileGroup: async (id, groupName) => {
+    try {
+      await invoke<GameProfile>("set_profile_group", {
+        profileId: id,
+        groupName,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      get().showToast(
+        groupName ? `Moved to group "${groupName}"` : "Removed from group",
+        "success"
+      );
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  setProfileAutoBackup: async (id, enabled) => {
+    try {
+      await invoke<GameProfile>("set_profile_auto_backup", {
+        profileId: id,
+        enabled,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles });
+      get().showToast(
+        enabled
+          ? "Auto-Backup Worlds before launch enabled"
+          : "Auto-Backup Worlds disabled",
+        "info"
+      );
+    } catch (err) {
+      get().showToast(String(err), "error");
+    }
+  },
+
+  createDesktopShortcut: async (id) => {
+    try {
+      const linkPath = await invoke<string>("create_desktop_shortcut", {
+        profileId: id,
+      });
+      get().showToast(`Desktop shortcut created: ${linkPath.split("\\").pop()}`, "success");
+    } catch (err) {
+      get().showToast(`Shortcut failed: ${String(err)}`, "error");
+    }
+  },
+
+  importExternalInstances: async (source, selectedIds, customRoot = null) => {
+    if (selectedIds.length === 0) return;
+    set({
+      loadingModal: { profileId: null, mode: "install", minimized: false },
+    });
+    try {
+      const imported = await invoke<GameProfile[]>("import_external_launcher_instances", {
+        source,
+        selectedIds,
+        customRoot,
+      });
+      const profiles = await invoke<GameProfile[]>("list_profiles");
+      set({ profiles, loadingModal: null });
+      get().showToast(`Imported ${imported.length} installation(s) successfully!`, "success");
+      if (imported.length === 1) {
+        await get().openInstallation(imported[0].id, "mods");
+      }
+    } catch (err) {
+      set({ loadingModal: null });
+      get().showToast(`Import failed: ${String(err)}`, "error");
+    }
+  },
+
+  disableCulpritModAndRelaunch: async (profileId, modHint) => {
+    try {
+      const disabledName = await invoke<string>("disable_culprit_mod", {
+        profileId,
+        modHint,
+      });
+      set({ lastCrash: null });
+      get().showToast(`Disabled "${disabledName}" — relaunching...`, "success");
+      if (get().openInstallationId === profileId) {
+        await get().refreshInstalledContent();
+      }
+      await get().launchInstallation(profileId);
+    } catch (err) {
+      get().showToast(String(err), "error");
     }
   },
 
@@ -1169,6 +1288,19 @@ export const useLauncherStore = create<LauncherStore>((set, get) => ({
       get().showToast(`Java ${major} installed!`, "success");
     } catch (err) {
       get().showToast(`Java ${major} install failed: ${String(err)}`, "error");
+    }
+  },
+
+  installGraalvm: async (major) => {
+    try {
+      await invoke("install_graalvm_version", { major });
+      await get().refreshJavaStatuses();
+      get().showToast(
+        `Oracle GraalVM ${major} Enterprise JIT installed & active!`,
+        "success"
+      );
+    } catch (err) {
+      get().showToast(`GraalVM ${major} install failed: ${String(err)}`, "error");
     }
   },
 

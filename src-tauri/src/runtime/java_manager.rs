@@ -15,6 +15,42 @@ pub struct JavaRuntimeStatus {
     pub installed: bool,
     pub path: Option<String>,
     pub version_string: Option<String>,
+    #[serde(default)]
+    pub is_graalvm: bool,
+}
+
+/// Detects whether a `java.exe` / `javaw.exe` binary belongs to an Oracle/CE GraalVM distribution
+/// with the JVMCI Graal Enterprise/CE JIT compiler (`libgraal` / `jdk.graal.compiler`).
+pub fn is_graalvm_runtime(java_exe: &Path) -> bool {
+    let path_low = java_exe.to_string_lossy().to_lowercase();
+    if path_low.contains("graalvm") {
+        return true;
+    }
+
+    let Some(bin_dir) = java_exe.parent() else {
+        return false;
+    };
+    let Some(java_home) = bin_dir.parent() else {
+        return false;
+    };
+
+    if java_home.join("lib").join("jvmci").is_dir() {
+        return true;
+    }
+    if java_home
+        .join("jmods")
+        .join("jdk.graal.compiler.jmod")
+        .is_file()
+    {
+        return true;
+    }
+    if let Ok(release_txt) = fs::read_to_string(java_home.join("release")) {
+        let low = release_txt.to_lowercase();
+        if low.contains("graal") || low.contains("jvmci-") {
+            return true;
+        }
+    }
+    false
 }
 
 /// Determines the required Java major version for a given Minecraft version string.
@@ -113,7 +149,17 @@ pub fn probe_java_major(java_exe: &Path) -> Option<(u32, String)> {
 }
 
 pub fn find_installed_java(paths: &LauncherPaths, major: u32) -> Option<(PathBuf, String)> {
-    // 1. Check GoLauncher managed runtimes first
+    // 0. Prefer GoLauncher-managed Oracle GraalVM Enterprise JIT runtimes FIRST (Java 17/21/25)!
+    let graal_dir = paths.shared_runtimes.join(format!("graalvm-{major}"));
+    if let Some(exe) = find_java_exe_in_dir(&graal_dir, 0) {
+        if let Some((m, ver)) = probe_java_major(&exe) {
+            if m == major {
+                return Some((exe, ver));
+            }
+        }
+    }
+
+    // 1. Check GoLauncher managed standard Adoptium runtimes
     let managed_dir = paths.shared_runtimes.join(format!("java-{major}"));
     if let Some(exe) = find_java_exe_in_dir(&managed_dir, 0) {
         if let Some((m, ver)) = probe_java_major(&exe) {
@@ -123,16 +169,20 @@ pub fn find_installed_java(paths: &LauncherPaths, major: u32) -> Option<(PathBuf
         }
     }
 
-    // 2. Check common Windows JDK directories (Eclipse Adoptium, Java, Microsoft, BellSoft, Zulu)
-    let program_files = std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
+    // 2. Check common Windows JDK directories (prefer GraalVM installations first, then standard JDKs)
+    let program_files =
+        std::env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into());
     let vendor_roots = [
+        "GraalVM",
+        "Java",
+        "Oracle",
         "Eclipse Adoptium",
         "AdoptOpenJDK",
-        "Java",
         "Microsoft",
         "Azul Systems",
         "BellSoft",
     ];
+    let mut fallback_match: Option<(PathBuf, String)> = None;
     for vendor in vendor_roots {
         let root = PathBuf::from(&program_files).join(vendor);
         if let Ok(entries) = fs::read_dir(&root) {
@@ -141,12 +191,20 @@ pub fn find_installed_java(paths: &LauncherPaths, major: u32) -> Option<(PathBuf
                 if candidate.exists() {
                     if let Some((m, ver)) = probe_java_major(&candidate) {
                         if m == major {
-                            return Some((candidate, ver));
+                            if is_graalvm_runtime(&candidate) {
+                                return Some((candidate, ver));
+                            }
+                            if fallback_match.is_none() {
+                                fallback_match = Some((candidate, ver));
+                            }
                         }
                     }
                 }
             }
         }
+    }
+    if let Some(found) = fallback_match {
+        return Some(found);
     }
 
     // 3. Check system PATH `java`
@@ -172,11 +230,13 @@ pub fn list_java_statuses(paths: &LauncherPaths) -> Vec<JavaRuntimeStatus> {
         .into_iter()
         .map(|major| {
             if let Some((exe, ver)) = find_installed_java(paths, major) {
+                let is_graalvm = is_graalvm_runtime(&exe);
                 JavaRuntimeStatus {
                     major,
                     installed: true,
                     path: Some(exe.to_string_lossy().to_string()),
                     version_string: Some(ver),
+                    is_graalvm,
                 }
             } else {
                 JavaRuntimeStatus {
@@ -184,20 +244,155 @@ pub fn list_java_statuses(paths: &LauncherPaths) -> Vec<JavaRuntimeStatus> {
                     installed: false,
                     path: None,
                     version_string: None,
+                    is_graalvm: false,
                 }
             }
         })
         .collect()
 }
 
+/// Downloads and installs Oracle GraalVM Enterprise JIT JDK (for Java 21 or Java 25)
+/// into `shared/runtimes/graalvm-{major}` for maximum Minecraft JIT compile throughput.
+pub async fn install_graalvm_runtime(
+    app: &AppHandle,
+    client: &reqwest::Client,
+    paths: &LauncherPaths,
+    major: u32,
+) -> anyhow::Result<PathBuf> {
+    if major != 21 && major != 25 && major != 17 {
+        return Err(anyhow::anyhow!(
+            "Oracle GraalVM JIT is supported for Java 17, 21, and 25 (requested Java {major})"
+        ));
+    }
+
+    let graal_dir = paths.shared_runtimes.join(format!("graalvm-{major}"));
+    if let Some(exe) = find_java_exe_in_dir(&graal_dir, 0) {
+        if let Some((m, _)) = probe_java_major(&exe) {
+            if m == major && is_graalvm_runtime(&exe) {
+                return Ok(exe);
+            }
+        }
+    }
+
+    let task_id = format!("graalvm-{major}");
+    let title = format!("Installing Oracle GraalVM {major} (Enterprise JIT)");
+    let graal_url = format!(
+        "https://download.oracle.com/graalvm/{major}/latest/graalvm-jdk-{major}_windows-x64_bin.zip"
+    );
+
+    emit_progress(
+        app,
+        &task_id,
+        &title,
+        "Connecting to Oracle GraalVM CDN...",
+        0,
+        100,
+        false,
+        None,
+    );
+
+    let resp = client.get(&graal_url).send().await?.error_for_status()?;
+    let total_bytes = resp.content_length().unwrap_or(280_000_000) as usize;
+    fs::create_dir_all(&paths.cache_downloads)?;
+    let zip_path = paths
+        .cache_downloads
+        .join(format!("oracle-graalvm-{major}.zip"));
+
+    let mut file = tokio::fs::File::create(&zip_path).await?;
+    let mut downloaded: usize = 0;
+    let mut stream = resp.bytes_stream();
+    let mut last_reported: usize = 0;
+
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk?;
+        file.write_all(&bytes).await?;
+        downloaded += bytes.len();
+        if downloaded - last_reported >= 1024 * 1024 {
+            last_reported = downloaded;
+            emit_progress(
+                app,
+                &task_id,
+                &title,
+                "Downloading Oracle GraalVM Enterprise JIT...",
+                downloaded.min(total_bytes),
+                total_bytes,
+                false,
+                None,
+            );
+        }
+    }
+    file.flush().await?;
+    drop(file);
+
+    emit_progress(
+        app,
+        &task_id,
+        &title,
+        "Extracting GraalVM Enterprise JIT...",
+        95,
+        100,
+        false,
+        None,
+    );
+
+    if graal_dir.exists() {
+        let _ = fs::remove_dir_all(&graal_dir);
+    }
+    fs::create_dir_all(&graal_dir)?;
+
+    let zip_path_clone = zip_path.clone();
+    let target_dir_clone = graal_dir.clone();
+    tokio::task::spawn_blocking(move || extract_zip(&zip_path_clone, &target_dir_clone)).await??;
+    let _ = fs::remove_file(&zip_path);
+
+    emit_progress(
+        app,
+        &task_id,
+        &title,
+        "Oracle GraalVM Enterprise JIT installed",
+        100,
+        100,
+        true,
+        None,
+    );
+
+    find_java_exe_in_dir(&graal_dir, 0).ok_or_else(|| {
+        anyhow::anyhow!("Could not locate java.exe after extracting Oracle GraalVM {major}")
+    })
+}
+
 /// Automatically downloads and extracts Adoptium Temurin JRE/JDK if not installed.
+/// Automatically resolves the fastest Java runtime for the requested major version:
+/// - For Java 21 & Java 25, automatically prefers (and auto-installs if missing!) **Oracle GraalVM
+///   Enterprise Native JIT (`libgraal`)** even if a standard HotSpot JDK is already on the PC/laptop,
+///   seamlessly falling back to an existing local JDK if offline.
 pub async fn ensure_java_runtime(
     app: &AppHandle,
     client: &reqwest::Client,
     paths: &LauncherPaths,
     major: u32,
 ) -> anyhow::Result<PathBuf> {
-    if let Some((exe, _)) = find_installed_java(paths, major) {
+    let existing = find_installed_java(paths, major);
+
+    if let Some((ref exe, _)) = existing {
+        if (major != 21 && major != 25) || is_graalvm_runtime(exe) {
+            return Ok(exe.clone());
+        }
+    }
+
+    // For modern Minecraft (Java 21 & Java 25), automatically upgrade to Oracle GraalVM Enterprise JIT!
+    if major == 21 || major == 25 {
+        match install_graalvm_runtime(app, client, paths, major).await {
+            Ok(graal_exe) => return Ok(graal_exe),
+            Err(_) => {
+                if let Some((fallback_exe, _)) = existing {
+                    return Ok(fallback_exe);
+                }
+            }
+        }
+    }
+
+    if let Some((exe, _)) = existing {
         return Ok(exe);
     }
 

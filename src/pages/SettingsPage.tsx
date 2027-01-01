@@ -39,6 +39,7 @@ export function SettingsPage() {
   const reloadAccounts = useLauncherStore((s) => s.reloadAccounts);
   const updateSettings = useLauncherStore((s) => s.updateSettings);
   const installJava = useLauncherStore((s) => s.installJava);
+  const installGraalvm = useLauncherStore((s) => s.installGraalvm);
   const showToast = useLauncherStore((s) => s.showToast);
 
   const launcherVersion = useLauncherStore((s) => s.launcherVersion);
@@ -51,6 +52,7 @@ export function SettingsPage() {
   const [offlineName, setOfflineName] = useState("");
   const [draft, setDraft] = useState<LauncherSettings | null>(settings);
   const [installingJavaMajor, setInstallingJavaMajor] = useState<number | null>(null);
+  const [installingGraalMajor, setInstallingGraalMajor] = useState<number | null>(null);
 
   // Optional external browser login fallback (Prism Launcher style)
   const [showBrowserFallback, setShowBrowserFallback] = useState(false);
@@ -271,7 +273,7 @@ export function SettingsPage() {
                   )}
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
-                  Pure Windows, CPU, RAM, JVM C2 JIT &amp; OpenGL driver optimizer engineered to push older laptops (such as 1st-gen Intel Core i5) and desktops to maximum FPS while keeping your game visuals 100% unchanged.
+                  GoBoost Bytecode Agent + Oracle GraalVM Enterprise JIT + JDK 25 Compact Object Headers + Win32 Physical Core Isolation engineered for extreme FPS on both legacy laptops (1st-gen Intel Core i5) and modern multi-core gaming PCs with 0% visual change.
                 </p>
               </div>
             </div>
@@ -640,16 +642,15 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* 2. Auto-Java Runtime Manager */}
+      {/* 2. Auto-Java & Oracle GraalVM Enterprise JIT Runtime Manager */}
       <section className="rounded-2xl border border-slate-800 bg-[#101521]/95 p-6 space-y-4">
         <div>
           <h2 className="text-base font-bold text-white flex items-center gap-2">
             <Cpu className="w-5 h-5 text-cyan-400" />
-            Auto-Java Runtimes (Java 8 / 17 / 21 / 25)
+            Auto-Java &amp; Oracle GraalVM Enterprise JIT (Java 8 / 17 / 21 / 25)
           </h2>
           <p className="text-xs text-slate-400">
-            GoLauncher automatically detects or downloads the required Java runtime for each
-            Minecraft version (including Java 25 for Minecraft 26.x+), or you can pre-install them below.
+            GoLauncher automatically prioritizes <strong className="text-amber-300">Oracle GraalVM Enterprise JIT (libgraal)</strong> for Java 21 &amp; Java 25 to unlock Partial Escape Analysis, SIMD Loop Vectorization, and 64-bit Compact Object Headers for dramatically higher FPS.
           </p>
         </div>
 
@@ -659,6 +660,7 @@ export function SettingsPage() {
               major,
               installed: false,
               path: null,
+              isGraalvm: false,
             };
             const desc =
               major === 8
@@ -668,17 +670,27 @@ export function SettingsPage() {
                 : major === 21
                 ? "Minecraft 1.20.5 - 1.21.11"
                 : "Minecraft 26.x+ (Latest)";
+            const supportsGraal = major === 21 || major === 25;
             const busy = installingJavaMajor === major;
+            const busyGraal = installingGraalMajor === major;
 
             return (
               <div
                 key={major}
-                className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 flex flex-col justify-between gap-3"
+                className={`rounded-xl border p-4 flex flex-col justify-between gap-3 ${
+                  st.isGraalvm
+                    ? "border-amber-400/40 bg-gradient-to-b from-amber-500/10 to-slate-900/80"
+                    : "border-slate-800 bg-slate-900/70"
+                }`}
               >
                 <div>
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-1.5">
                     <span className="font-bold text-sm text-white">Java {major}</span>
-                    {st.installed ? (
+                    {st.isGraalvm ? (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 border border-amber-400/35">
+                        <Zap className="w-3 h-3" /> GraalVM JIT
+                      </span>
+                    ) : st.installed ? (
                       <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
                         <CheckCircle2 className="w-3 h-3" /> Installed
                       </span>
@@ -701,23 +713,62 @@ export function SettingsPage() {
 
                 {!st.installed && (
                   <button
-                    disabled={busy}
+                    disabled={busy || busyGraal}
                     onClick={async () => {
-                      setInstallingJavaMajor(major);
-                      await installJava(major);
-                      setInstallingJavaMajor(null);
+                      if (supportsGraal) {
+                        setInstallingGraalMajor(major);
+                        await installGraalvm(major);
+                        setInstallingGraalMajor(null);
+                      } else {
+                        setInstallingJavaMajor(major);
+                        await installJava(major);
+                        setInstallingJavaMajor(null);
+                      }
                     }}
-                    className="w-full py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    className={`w-full py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer border ${
+                      supportsGraal
+                        ? "bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border-amber-400/35"
+                        : "bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border-cyan-500/30"
+                    }`}
                   >
-                    {busy ? (
+                    {busy || busyGraal ? (
                       <>
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                         Installing...
+                      </>
+                    ) : supportsGraal ? (
+                      <>
+                        <Zap className="w-3.5 h-3.5" />
+                        Install GraalVM JIT
                       </>
                     ) : (
                       <>
                         <Download className="w-3.5 h-3.5" />
                         Auto-Install (Adoptium)
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {st.installed && supportsGraal && !st.isGraalvm && (
+                  <button
+                    disabled={busyGraal}
+                    onClick={async () => {
+                      setInstallingGraalMajor(major);
+                      await installGraalvm(major);
+                      setInstallingGraalMajor(null);
+                    }}
+                    className="w-full py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-300 border border-amber-400/35 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    {busyGraal ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        Upgrading to GraalVM...
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="w-3.5 h-3.5" />
+                        Upgrade to GraalVM JIT
                       </>
                     )}
                   </button>

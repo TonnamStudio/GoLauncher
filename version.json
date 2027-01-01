@@ -1,8 +1,9 @@
 {
-    "version":  "1.2.1",
-    "title":  "GoLauncher 1.2.1",
-    "notes":  "GoLauncher 1.2.1 official update.",
-    "publishedAt":  "2026-12-29",
-    "assetName":  "GoLauncher_1.2.1_x64-setup.exe",
-    "installerUrl":  "https://raw.githubusercontent.com/TonnamStudio/GoLauncher/main/installer/GoLauncher_1.2.1_x64-setup.exe"
+    "version":  "1.3.0",
+    "buildId":  1798810480,
+    "title":  "GoLauncher 1.3.0",
+    "notes":  "GoLauncher 1.3.0 official update (GoBoost Hyper-Engine v2: Kernel MMCSS + Hardware GL_KHR_no_error + Oracle GraalVM Enterprise SIMD + Physical Core Isolation).",
+    "publishedAt":  "2027-01-01",
+    "assetName":  "GoLauncher_1.3.0_x64-setup.exe",
+    "installerUrl":  "https://raw.githubusercontent.com/TonnamStudio/GoLauncher/main/installer/GoLauncher_1.3.0_x64-setup.exe"
 }

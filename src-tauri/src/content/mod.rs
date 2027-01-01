@@ -1,4 +1,5 @@
 pub mod conflict_checker;
+pub mod external_import;
 pub mod extras;
 pub mod fingerprint;
 pub mod installer;

@@ -1,12 +1,27 @@
 use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn main() {
     println!("cargo:rerun-if-changed=icons/icon.ico");
     println!("cargo:rerun-if-changed=icons/icon.png");
     println!("cargo:rerun-if-changed=tauri.conf.json");
     println!("cargo:rerun-if-changed=nsis/hooks.nsh");
+    println!("cargo:rerun-if-changed=resources/goboost-agent.jar");
+    println!("cargo:rerun-if-changed=resources/goboost-native.dll");
+    println!("cargo:rerun-if-env-changed=GOLAUNCHER_BUILD_ID");
+
+    let build_id = env::var("GOLAUNCHER_BUILD_ID")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| {
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_secs().to_string())
+                .unwrap_or_else(|_| "0".to_string())
+        });
+    println!("cargo:rustc-env=GOLAUNCHER_BUILD_ID={build_id}");
 
     if let Ok(manifest_dir) = env::var("CARGO_MANIFEST_DIR") {
         let res_dir = PathBuf::from(&manifest_dir).join("resources");

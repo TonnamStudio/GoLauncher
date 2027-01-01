@@ -98,6 +98,10 @@ pub struct GameProfile {
     pub sort_order: i64,
     pub mod_count: usize,
     pub sync_uuid: Option<String>,
+    #[serde(default)]
+    pub group_name: Option<String>,
+    #[serde(default)]
+    pub auto_backup_worlds: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -194,6 +198,123 @@ pub struct WorldSaveEntry {
     pub display_name: String,
     pub icon_data_url: Option<String>,
     pub modified_at: String,
+    #[serde(default)]
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldBackupEntry {
+    pub file_name: String,
+    pub world_folder: String,
+    pub size_bytes: u64,
+    pub created_at: String,
+    pub file_path: String,
+    pub is_auto: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigFileEntry {
+    pub rel_path: String,
+    pub file_name: String,
+    pub extension: String,
+    pub size_bytes: u64,
+    pub modified_at: String,
+    pub has_backup: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MclogsUploadResult {
+    pub id: String,
+    pub url: String,
+    pub raw_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalInstanceCandidate {
+    pub source: String, // "modrinth" | "curseforge" | "official"
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub game_version: String,
+    pub loader: String,
+    pub loader_version: Option<String>,
+    pub icon_data_url: Option<String>,
+    pub mod_count: usize,
+    pub has_saves: bool,
+    pub memory_mb: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicTrack {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_text: String,
+    pub duration_seconds: u64,
+    pub thumbnail_url: Option<String>,
+    pub source: String, // "youtube" | "spotify"
+    pub youtube_id: Option<String>,
+    pub source_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicPlaylist {
+    pub id: String,
+    pub name: String,
+    pub source: String, // "youtube" | "spotify" | "custom"
+    pub source_url: Option<String>,
+    pub author: Option<String>,
+    pub cover_url: Option<String>,
+    pub tracks: Vec<MusicTrack>,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicStreamResult {
+    pub youtube_id: String,
+    pub playback_mode: String, // "audio" (direct Rust proxy) | "embed" (official YouTube IFrame fallback)
+    pub stream_url: String,
+    pub mime_type: String,
+    pub title: String,
+    pub artist: String,
+    pub duration_seconds: u64,
+    pub thumbnail_url: Option<String>,
+    pub fallback_embed_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicProviderAccount {
+    pub connected: bool,
+    pub display_name: Option<String>,
+    pub handle: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MusicAccountsStatus {
+    pub youtube_music: MusicProviderAccount,
+    pub spotify: MusicProviderAccount,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteLibraryPlaylist {
+    pub id: String,
+    pub name: String,
+    pub source: String, // "youtube" | "spotify"
+    pub track_count: Option<usize>,
+    pub cover_url: Option<String>,
+    pub source_url: String,
+    pub is_liked: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -405,6 +526,8 @@ pub struct CrashReportAdvice {
     pub detail: String,
     pub suggested_mod_query: Option<String>,
     pub suggested_action: Option<String>,
+    #[serde(default)]
+    pub culprit_mod_hint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

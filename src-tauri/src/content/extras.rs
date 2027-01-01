@@ -2,7 +2,8 @@ use crate::content::jar_inspector::{format_file_modified, image_file_to_data_url
 use crate::content::prism::sync_profile_disk_content;
 use crate::db::Database;
 use crate::models::{
-    GameProfile, ModLoaderType, SavedServerEntry, ScreenshotEntry, WorldSaveEntry,
+    ConfigFileEntry, GameProfile, ModLoaderType, SavedServerEntry, ScreenshotEntry,
+    WorldBackupEntry, WorldSaveEntry,
 };
 use crate::paths::LauncherPaths;
 use flate2::read::GzDecoder;
@@ -321,6 +322,7 @@ pub fn list_world_saves(paths: &LauncherPaths, slug: &str) -> Vec<WorldSaveEntry
         let modified_at = format_file_modified(&level_dat).unwrap_or_default();
         let icon_data_url = image_file_to_data_url(&p.join("icon.png"));
         let display_name = extract_level_name_from_nbt(&level_dat).unwrap_or_else(|| folder_name.clone());
+        let size_bytes = dir_size_bytes(&p);
 
         out.push((
             mtime,
@@ -329,12 +331,500 @@ pub fn list_world_saves(paths: &LauncherPaths, slug: &str) -> Vec<WorldSaveEntry
                 display_name,
                 icon_data_url,
                 modified_at,
+                size_bytes,
             },
         ));
     }
 
     out.sort_by(|a, b| b.0.cmp(&a.0));
     out.into_iter().map(|(_, w)| w).collect()
+}
+
+fn dir_size_bytes(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            total = total.saturating_add(dir_size_bytes(&p));
+        } else if let Ok(meta) = entry.metadata() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+fn validate_single_segment(name: &str) -> anyhow::Result<()> {
+    if name.trim().is_empty()
+        || name.contains("..")
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains(':')
+    {
+        anyhow::bail!("Invalid name: {name}");
+    }
+    Ok(())
+}
+
+/// Creates a `.zip` backup of `<profile>/saves/<world_folder>` inside `<profile>/world-backups/`.
+pub fn backup_profile_world(
+    paths: &LauncherPaths,
+    slug: &str,
+    world_folder: &str,
+    is_auto: bool,
+) -> anyhow::Result<WorldBackupEntry> {
+    validate_single_segment(world_folder)?;
+    let profile_dir = paths.profile_dir(slug);
+    let world_dir = profile_dir.join("saves").join(world_folder);
+    if !world_dir.is_dir() {
+        anyhow::bail!("World folder not found: {world_folder}");
+    }
+
+    let backups_dir = profile_dir.join("world-backups");
+    fs::create_dir_all(&backups_dir)?;
+
+    let safe_prefix: String = world_folder
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let tag = if is_auto { "auto" } else { "manual" };
+    let file_name = format!("{safe_prefix}__{tag}__{stamp}.zip");
+    let dest = backups_dir.join(&file_name);
+
+    let out_file = fs::File::create(&dest)?;
+    let mut zip = zip::ZipWriter::new(out_file);
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    add_dir_recursive_to_zip(&mut zip, &world_dir, world_folder, opts)?;
+    zip.finish()?;
+
+    // Prune older auto-backups beyond 5 for the same world to keep disk tidy
+    if is_auto {
+        let auto_prefix = format!("{safe_prefix}__auto__");
+        if let Ok(entries) = fs::read_dir(&backups_dir) {
+            let mut autos: Vec<(std::time::SystemTime, std::path::PathBuf)> = entries
+                .flatten()
+                .filter_map(|e| {
+                    let n = e.file_name().to_string_lossy().to_string();
+                    if n.starts_with(&auto_prefix) && n.ends_with(".zip") {
+                        let mtime = e
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+                        Some((mtime, e.path()))
+                    } else {
+                        None
+                    }
+                })
+                .collect();
+            autos.sort_by(|a, b| b.0.cmp(&a.0));
+            for (_, old_path) in autos.into_iter().skip(5) {
+                let _ = fs::remove_file(old_path);
+            }
+        }
+    }
+
+    let size_bytes = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let created_at = format_file_modified(&dest).unwrap_or_default();
+
+    Ok(WorldBackupEntry {
+        file_name,
+        world_folder: world_folder.to_string(),
+        size_bytes,
+        created_at,
+        file_path: dest.to_string_lossy().to_string(),
+        is_auto,
+    })
+}
+
+/// Automatically backs up up to the 3 most recently modified worlds before launching the game.
+pub fn auto_backup_recent_worlds(paths: &LauncherPaths, slug: &str) -> Vec<String> {
+    let worlds = list_world_saves(paths, slug);
+    let mut notes = Vec::new();
+    for w in worlds.into_iter().take(3) {
+        // Skip massive worlds > 500 MB for instant pre-launch auto-backup; users can still manually backup any size
+        if w.size_bytes > 500 * 1024 * 1024 {
+            continue;
+        }
+        if let Ok(entry) = backup_profile_world(paths, slug, &w.folder_name, true) {
+            notes.push(format!(
+                "[GoLauncher Auto-Backup] Backed up world '{}' -> {} ({:.1} MB)",
+                w.display_name,
+                entry.file_name,
+                entry.size_bytes as f64 / (1024.0 * 1024.0)
+            ));
+        }
+    }
+    notes
+}
+
+pub fn list_world_backups(paths: &LauncherPaths, slug: &str) -> Vec<WorldBackupEntry> {
+    let backups_dir = paths.profile_dir(slug).join("world-backups");
+    let Ok(entries) = fs::read_dir(&backups_dir) else {
+        return vec![];
+    };
+
+    let mut out: Vec<(std::time::SystemTime, WorldBackupEntry)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if !file_name.to_lowercase().ends_with(".zip") {
+            continue;
+        }
+        let meta = match fs::metadata(&p) {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+        let mtime = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        let parts: Vec<&str> = file_name.split("__").collect();
+        let world_folder = parts
+            .first()
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| file_name.trim_end_matches(".zip").to_string());
+        let is_auto = parts.get(1).map(|t| *t == "auto").unwrap_or(false);
+
+        out.push((
+            mtime,
+            WorldBackupEntry {
+                file_name,
+                world_folder,
+                size_bytes: meta.len(),
+                created_at: format_file_modified(&p).unwrap_or_default(),
+                file_path: p.to_string_lossy().to_string(),
+                is_auto,
+            },
+        ));
+    }
+
+    out.sort_by(|a, b| b.0.cmp(&a.0));
+    out.into_iter().map(|(_, b)| b).collect()
+}
+
+/// Safely restores a world backup `.zip` into `<profile>/saves/` (blocks path traversal).
+pub fn restore_world_backup(
+    paths: &LauncherPaths,
+    slug: &str,
+    backup_file_name: &str,
+) -> anyhow::Result<String> {
+    validate_single_segment(backup_file_name)?;
+    let profile_dir = paths.profile_dir(slug);
+    let zip_path = profile_dir.join("world-backups").join(backup_file_name);
+    if !zip_path.is_file() {
+        anyhow::bail!("Backup file not found: {backup_file_name}");
+    }
+
+    let saves_dir = profile_dir.join("saves");
+    fs::create_dir_all(&saves_dir)?;
+
+    let file = fs::File::open(&zip_path)?;
+    let mut archive = zip::ZipArchive::new(file)?;
+
+    // Determine top-level folder inside the backup zip
+    let mut root_folder: Option<String> = None;
+    for i in 0..archive.len() {
+        let entry = archive.by_index(i)?;
+        let normalized = entry.name().replace('\\', "/");
+        if normalized.contains("..") || normalized.starts_with('/') {
+            anyhow::bail!("Unsafe path inside backup archive: {}", entry.name());
+        }
+        if let Some(first) = normalized.split('/').next().filter(|s| !s.is_empty()) {
+            root_folder.get_or_insert_with(|| first.to_string());
+        }
+    }
+
+    let folder_name = root_folder.unwrap_or_else(|| {
+        backup_file_name
+            .split("__")
+            .next()
+            .unwrap_or("RestoredWorld")
+            .to_string()
+    });
+    validate_single_segment(&folder_name)?;
+
+    let target_world_dir = saves_dir.join(&folder_name);
+    if target_world_dir.exists() {
+        // Safety snapshot before overwriting an existing world
+        let _ = backup_profile_world(paths, slug, &folder_name, true);
+        fs::remove_dir_all(&target_world_dir)?;
+    }
+
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+            anyhow::bail!("Blocked unsafe zip path traversal in world backup");
+        };
+        let out_path = saves_dir.join(&rel_path);
+        if entry.is_dir() {
+            fs::create_dir_all(&out_path)?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            let mut out = fs::File::create(&out_path)?;
+            std::io::copy(&mut entry, &mut out)?;
+        }
+    }
+
+    Ok(folder_name)
+}
+
+pub fn delete_world_backup(
+    paths: &LauncherPaths,
+    slug: &str,
+    backup_file_name: &str,
+) -> anyhow::Result<()> {
+    validate_single_segment(backup_file_name)?;
+    let target = paths
+        .profile_dir(slug)
+        .join("world-backups")
+        .join(backup_file_name);
+    if target.is_file() {
+        fs::remove_file(target)?;
+    }
+    Ok(())
+}
+
+pub fn duplicate_profile_world(
+    paths: &LauncherPaths,
+    slug: &str,
+    world_folder: &str,
+) -> anyhow::Result<String> {
+    validate_single_segment(world_folder)?;
+    let saves_dir = paths.profile_dir(slug).join("saves");
+    let src = saves_dir.join(world_folder);
+    if !src.is_dir() {
+        anyhow::bail!("World folder not found: {world_folder}");
+    }
+
+    let mut idx = 1u32;
+    let mut dst_name = format!("{world_folder}_copy");
+    while saves_dir.join(&dst_name).exists() {
+        idx += 1;
+        dst_name = format!("{world_folder}_copy_{idx}");
+    }
+    copy_dir_all(&src, &saves_dir.join(&dst_name))?;
+    Ok(dst_name)
+}
+
+pub fn delete_profile_world(
+    paths: &LauncherPaths,
+    slug: &str,
+    world_folder: &str,
+) -> anyhow::Result<()> {
+    validate_single_segment(world_folder)?;
+    let target = paths.profile_dir(slug).join("saves").join(world_folder);
+    if target.is_dir() {
+        fs::remove_dir_all(target)?;
+    }
+    Ok(())
+}
+
+/// Lists editable text config files inside `<profile>/config/`, `<profile>/defaultconfigs/`, and root options files.
+pub fn list_profile_configs(paths: &LauncherPaths, slug: &str) -> Vec<ConfigFileEntry> {
+    let profile_dir = paths.profile_dir(slug);
+    let mut out = Vec::new();
+
+    for root_file in ["options.txt", "optionsof.txt", "optionsshaders.txt"] {
+        let p = profile_dir.join(root_file);
+        if p.is_file() {
+            if let Some(entry) = make_config_entry(&profile_dir, &p) {
+                out.push(entry);
+            }
+        }
+    }
+
+    for folder in ["config", "defaultconfigs"] {
+        let dir = profile_dir.join(folder);
+        if dir.is_dir() {
+            collect_config_files(&profile_dir, &dir, 0, &mut out);
+        }
+    }
+
+    out.sort_by(|a, b| a.rel_path.to_lowercase().cmp(&b.rel_path.to_lowercase()));
+    out
+}
+
+fn collect_config_files(
+    profile_dir: &Path,
+    current: &Path,
+    depth: usize,
+    out: &mut Vec<ConfigFileEntry>,
+) {
+    if depth > 4 || out.len() >= 600 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(current) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            collect_config_files(profile_dir, &p, depth + 1, out);
+        } else if p.is_file() {
+            if let Some(item) = make_config_entry(profile_dir, &p) {
+                out.push(item);
+            }
+        }
+    }
+}
+
+fn make_config_entry(profile_dir: &Path, file: &Path) -> Option<ConfigFileEntry> {
+    let ext = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+    if !matches!(
+        ext.as_str(),
+        "toml" | "json" | "json5" | "properties" | "cfg" | "conf" | "yml" | "yaml" | "txt" | "ini"
+    ) {
+        return None;
+    }
+    let meta = fs::metadata(file).ok()?;
+    if meta.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    let rel = file
+        .strip_prefix(profile_dir)
+        .ok()?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let file_name = file.file_name()?.to_string_lossy().to_string();
+    let bak_path = format!("{}.golauncher.bak", file.to_string_lossy());
+    Some(ConfigFileEntry {
+        rel_path: rel,
+        file_name,
+        extension: ext,
+        size_bytes: meta.len(),
+        modified_at: format_file_modified(file).unwrap_or_default(),
+        has_backup: Path::new(&bak_path).is_file(),
+    })
+}
+
+fn resolve_safe_config_path(profile_dir: &Path, rel_path: &str) -> anyhow::Result<std::path::PathBuf> {
+    let norm = rel_path.replace('\\', "/");
+    if norm.is_empty() || norm.contains("..") || norm.starts_with('/') || norm.contains(':') {
+        anyhow::bail!("Invalid config path: {rel_path}");
+    }
+    let allowed = norm.starts_with("config/")
+        || norm.starts_with("defaultconfigs/")
+        || matches!(norm.as_str(), "options.txt" | "optionsof.txt" | "optionsshaders.txt");
+    if !allowed {
+        anyhow::bail!("Config editing is restricted to config/ and Minecraft options files");
+    }
+    let candidate = profile_dir.join(&norm);
+    Ok(candidate)
+}
+
+pub fn read_profile_config(
+    paths: &LauncherPaths,
+    slug: &str,
+    rel_path: &str,
+) -> anyhow::Result<String> {
+    let target = resolve_safe_config_path(&paths.profile_dir(slug), rel_path)?;
+    let bytes = fs::read(&target)?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        anyhow::bail!("Config file is larger than 2 MB");
+    }
+    Ok(String::from_utf8_lossy(&bytes).to_string())
+}
+
+pub fn save_profile_config(
+    paths: &LauncherPaths,
+    slug: &str,
+    rel_path: &str,
+    content: &str,
+) -> anyhow::Result<()> {
+    let target = resolve_safe_config_path(&paths.profile_dir(slug), rel_path)?;
+    let bak_path = std::path::PathBuf::from(format!("{}.golauncher.bak", target.to_string_lossy()));
+    if target.is_file() && !bak_path.is_file() {
+        let _ = fs::copy(&target, &bak_path);
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&target, content.as_bytes())?;
+    Ok(())
+}
+
+pub fn reset_profile_config(
+    paths: &LauncherPaths,
+    slug: &str,
+    rel_path: &str,
+) -> anyhow::Result<String> {
+    let target = resolve_safe_config_path(&paths.profile_dir(slug), rel_path)?;
+    let bak_path = std::path::PathBuf::from(format!("{}.golauncher.bak", target.to_string_lossy()));
+    if !bak_path.is_file() {
+        anyhow::bail!("No original backup found for {rel_path}");
+    }
+    let original = fs::read_to_string(&bak_path)?;
+    fs::write(&target, original.as_bytes())?;
+    Ok(original)
+}
+
+/// Creates a Windows Desktop `.lnk` shortcut that launches GoLauncher directly into this Installation!
+pub fn create_desktop_shortcut(profile_id: &str, profile_name: &str) -> anyhow::Result<String> {
+    let desktop = dirs::desktop_dir()
+        .ok_or_else(|| anyhow::anyhow!("Could not locate Windows Desktop directory"))?;
+    let exe_path = std::env::current_exe()?;
+    let safe_name: String = profile_name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            _ => c,
+        })
+        .collect();
+    let link_name = format!("GoLauncher - {}.lnk", safe_name.trim());
+    let link_path = desktop.join(&link_name);
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let ps_escape = |s: &str| s.replace('\'', "''");
+        let ps_script = format!(
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{}'); \
+             $s.TargetPath = '{}'; \
+             $s.Arguments = '--launch-profile {}'; \
+             $s.WorkingDirectory = '{}'; \
+             $s.IconLocation = '{},0'; \
+             $s.Description = 'Launch {} via GoLauncher'; \
+             $s.Save()",
+            ps_escape(&link_path.to_string_lossy()),
+            ps_escape(&exe_path.to_string_lossy()),
+            ps_escape(profile_id),
+            ps_escape(
+                &exe_path
+                    .parent()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            ),
+            ps_escape(&exe_path.to_string_lossy()),
+            ps_escape(profile_name),
+        );
+
+        let output = std::process::Command::new("powershell")
+            .creation_flags(0x08000000)
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &ps_script,
+            ])
+            .output()?;
+        if !output.status.success() {
+            let err = String::from_utf8_lossy(&output.stderr);
+            anyhow::bail!("Failed to create Desktop shortcut: {err}");
+        }
+    }
+
+    Ok(link_path.to_string_lossy().to_string())
 }
 
 /// Lists Multiplayer Servers from `<profile>/go_servers.json` merged with Minecraft's `<profile>/servers.dat`!

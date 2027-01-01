@@ -32,6 +32,9 @@ import {
   Wifi,
   WifiOff,
   Users,
+  Archive,
+  RotateCcw,
+  MonitorUp,
 } from "lucide-react";
 import {
   useLauncherStore,
@@ -39,6 +42,7 @@ import {
 } from "../stores/launcherStore";
 import { IconPicker, ProfileIcon } from "../components/ProfileIcon";
 import { ContentDetailModal } from "../components/ContentDetailModal";
+import { ConfigEditorPanel } from "../components/ConfigEditorPanel";
 import { formatPlaytime } from "./InstallationsPage";
 import type {
   ContentType,
@@ -47,6 +51,7 @@ import type {
   ScreenshotEntry,
   ServerLiveStatus,
   UnifiedSearchItem,
+  WorldBackupEntry,
   WorldSaveEntry,
 } from "../types";
 
@@ -56,6 +61,7 @@ const SUB_TABS: { id: InstallationSubTab; label: string }[] = [
   { id: "resourcepacks", label: "Resource Packs" },
   { id: "shaders", label: "Shader Packs" },
   { id: "worlds", label: "Worlds & Servers" },
+  { id: "configs", label: "Configs" },
   { id: "screenshots", label: "Screenshots" },
   { id: "instance-settings", label: "Version & Settings" },
   { id: "logs", label: "Minecraft Log" },
@@ -109,6 +115,8 @@ export function InstallationDetailPage() {
   const prepareInstallationFiles = useLauncherStore((s) => s.prepareInstallationFiles);
   const duplicateInstallation = useLauncherStore((s) => s.duplicateInstallation);
   const exportInstallation = useLauncherStore((s) => s.exportInstallation);
+  const setProfileAutoBackup = useLauncherStore((s) => s.setProfileAutoBackup);
+  const createDesktopShortcut = useLauncherStore((s) => s.createDesktopShortcut);
   const launchingProfileId = useLauncherStore((s) => s.launchingProfileId);
   const runningProfileId = useLauncherStore((s) => s.runningProfileId);
   const openFolder = useLauncherStore((s) => s.openFolder);
@@ -157,8 +165,10 @@ export function InstallationDetailPage() {
     initialView: "overview" | "versions";
   } | null>(null);
 
-  // Worlds, Servers (with Live Status Ping) & Screenshots state
+  // Worlds, World Backups, Servers (with Live Status Ping) & Screenshots state
   const [worlds, setWorlds] = useState<WorldSaveEntry[]>([]);
+  const [worldBackups, setWorldBackups] = useState<WorldBackupEntry[]>([]);
+  const [busyWorldKey, setBusyWorldKey] = useState<string | null>(null);
   const [servers, setServers] = useState<SavedServerEntry[]>([]);
   const [serverStatuses, setServerStatuses] = useState<Record<string, ServerLiveStatus>>({});
   const [pingingServers, setPingingServers] = useState(false);
@@ -213,12 +223,19 @@ export function InstallationDetailPage() {
     setCfgJavaPath(profile.javaPath || "");
   }, [profile?.id]);
 
+  const reloadWorldsAndBackups = async (pid: string) => {
+    invoke<WorldSaveEntry[]>("list_profile_worlds", { profileId: pid })
+      .then(setWorlds)
+      .catch(() => setWorlds([]));
+    invoke<WorldBackupEntry[]>("list_world_backups", { profileId: pid })
+      .then(setWorldBackups)
+      .catch(() => setWorldBackups([]));
+  };
+
   useEffect(() => {
     if (!profile) return;
     if (installationTab === "worlds") {
-      invoke<WorldSaveEntry[]>("list_profile_worlds", { profileId: profile.id })
-        .then(setWorlds)
-        .catch(() => setWorlds([]));
+      reloadWorldsAndBackups(profile.id);
       invoke<SavedServerEntry[]>("list_profile_servers", { profileId: profile.id })
         .then((list) => {
           setServers(list);
@@ -588,6 +605,14 @@ export function InstallationDetailPage() {
 
           <div className="flex items-center gap-2 flex-wrap">
             <button
+              onClick={() => createDesktopShortcut(profile.id)}
+              className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-emerald-300 cursor-pointer"
+              title="Create Windows Desktop Shortcut"
+            >
+              <MonitorUp className="w-4 h-4" />
+            </button>
+
+            <button
               onClick={() => duplicateInstallation(profile.id)}
               className="p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer"
               title="Duplicate Installation"
@@ -910,26 +935,46 @@ export function InstallationDetailPage() {
               )}
             </section>
 
-            {/* 2. Singleplayer World Saves Quick Play */}
+            {/* 2. Singleplayer World Saves Quick Play + Backup Manager */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-white flex items-center gap-2">
                     <Compass className="w-4 h-4 text-emerald-400" />
                     Singleplayer Worlds ({worlds.length})
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Boot directly into any saved world without waiting at the Title Screen
+                    Quick Play directly into any world, create instant .zip backups, or enable pre-launch auto-backups
                   </p>
                 </div>
 
-                <button
-                  onClick={() => openFolder(profile.id, "saves")}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
-                >
-                  <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
-                  Open saves
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setProfileAutoBackup(profile.id, !(profile.autoBackupWorlds ?? false))
+                    }
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                      profile.autoBackupWorlds
+                        ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-300"
+                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                    title="Automatically create a safety .zip backup of your recent worlds right before Minecraft launches"
+                  >
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>
+                      Auto-Backup Before Launch: {profile.autoBackupWorlds ? "ON" : "OFF"}
+                    </span>
+                  </button>
+
+                  <button
+                    onClick={() => openFolder(profile.id, "saves")}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 cursor-pointer"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-cyan-400" />
+                    Open saves
+                  </button>
+                </div>
               </div>
 
               {worlds.length === 0 ? (
@@ -938,41 +983,212 @@ export function InstallationDetailPage() {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {worlds.map((w) => (
-                    <div
-                      key={w.folderName}
-                      className="rounded-xl border border-slate-800 bg-[#101521] p-3.5 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <ProfileIcon
-                          icon={w.iconDataUrl || "builtin:grass"}
-                          className="w-11 h-11"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-bold text-sm text-white truncate">
-                            {w.displayName}
+                  {worlds.map((w) => {
+                    const sizeMb = w.sizeBytes
+                      ? `${(w.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                      : null;
+                    const busy = busyWorldKey === w.folderName;
+                    return (
+                      <div
+                        key={w.folderName}
+                        className="rounded-xl border border-slate-800 bg-[#101521] p-3.5 flex flex-col gap-3"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <ProfileIcon
+                              icon={w.iconDataUrl || "builtin:grass"}
+                              className="w-11 h-11"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-white truncate">
+                                {w.displayName}
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate">
+                                {w.folderName}
+                                {sizeMb ? ` • ${sizeMb}` : ""} • {w.modifiedAt}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-400 truncate">
-                            Folder: {w.folderName} • {w.modifiedAt}
-                          </div>
+
+                          <button
+                            disabled={isLaunching}
+                            onClick={() =>
+                              launchInstallation(profile.id, {
+                                kind: "world",
+                                value: w.folderName,
+                              })
+                            }
+                            className="shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            Play World
+                          </button>
+                        </div>
+
+                        <div className="flex items-center justify-end gap-1.5 pt-2 border-t border-slate-800/80">
+                          <button
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusyWorldKey(w.folderName);
+                              try {
+                                const bk = await invoke<WorldBackupEntry>(
+                                  "backup_profile_world",
+                                  { profileId: profile.id, worldFolder: w.folderName }
+                                );
+                                await reloadWorldsAndBackups(profile.id);
+                                showToast(`Backed up "${w.displayName}" (${bk.fileName})`, "success");
+                              } catch (err) {
+                                showToast(String(err), "error");
+                              } finally {
+                                setBusyWorldKey(null);
+                              }
+                            }}
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                          >
+                            {busy ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Archive className="w-3 h-3" />
+                            )}
+                            Backup (.zip)
+                          </button>
+
+                          <button
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusyWorldKey(w.folderName);
+                              try {
+                                const copyName = await invoke<string>("duplicate_profile_world", {
+                                  profileId: profile.id,
+                                  worldFolder: w.folderName,
+                                });
+                                await reloadWorldsAndBackups(profile.id);
+                                showToast(`Duplicated world as "${copyName}"`, "success");
+                              } catch (err) {
+                                showToast(String(err), "error");
+                              } finally {
+                                setBusyWorldKey(null);
+                              }
+                            }}
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[11px] font-semibold cursor-pointer disabled:opacity-40"
+                          >
+                            <Copy className="w-3 h-3" />
+                            Duplicate
+                          </button>
+
+                          <button
+                            disabled={busy}
+                            onClick={async () => {
+                              if (!confirm(`Delete world "${w.displayName}" permanently?`)) return;
+                              setBusyWorldKey(w.folderName);
+                              try {
+                                await invoke("delete_profile_world", {
+                                  profileId: profile.id,
+                                  worldFolder: w.folderName,
+                                });
+                                await reloadWorldsAndBackups(profile.id);
+                                showToast(`Deleted world "${w.displayName}"`, "info");
+                              } catch (err) {
+                                showToast(String(err), "error");
+                              } finally {
+                                setBusyWorldKey(null);
+                              }
+                            }}
+                            className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 cursor-pointer disabled:opacity-40"
+                            title="Delete World"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </div>
+                    );
+                  })}
+                </div>
+              )}
 
-                      <button
-                        disabled={isLaunching}
-                        onClick={() =>
-                          launchInstallation(profile.id, {
-                            kind: "world",
-                            value: w.folderName,
-                          })
-                        }
-                        className="shrink-0 flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+              {/* Saved World Backups (.zip) */}
+              {worldBackups.length > 0 && (
+                <div className="rounded-xl border border-slate-800 bg-[#0d121c] p-4 space-y-2.5 mt-2">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-xs font-extrabold text-slate-200 flex items-center gap-1.5">
+                      <Archive className="w-3.5 h-3.5 text-amber-400" />
+                      World Backups ({worldBackups.length})
+                    </h3>
+                    <button
+                      onClick={() => openFolder(profile.id, "world-backups")}
+                      className="text-[11px] font-semibold text-cyan-400 hover:text-cyan-300 cursor-pointer"
+                    >
+                      Open Backups Folder
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                    {worldBackups.map((bk) => (
+                      <div
+                        key={bk.fileName}
+                        className="rounded-lg bg-slate-900/80 border border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
                       >
-                        <Play className="w-3 h-3 fill-current" />
-                        Play World
-                      </button>
-                    </div>
-                  ))}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-200 truncate">
+                              {bk.worldFolder}
+                            </span>
+                            <span
+                              className={`text-[9px] uppercase font-bold px-1.5 py-0.5 rounded ${
+                                bk.isAuto
+                                  ? "bg-cyan-500/15 text-cyan-300"
+                                  : "bg-emerald-500/15 text-emerald-300"
+                              }`}
+                            >
+                              {bk.isAuto ? "Auto" : "Manual"}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {bk.fileName} • {(bk.sizeBytes / (1024 * 1024)).toFixed(2)} MB •{" "}
+                            {bk.createdAt}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={async () => {
+                              try {
+                                const restored = await invoke<string>("restore_world_backup", {
+                                  profileId: profile.id,
+                                  backupFileName: bk.fileName,
+                                });
+                                await reloadWorldsAndBackups(profile.id);
+                                showToast(
+                                  `Restored world "${restored}" (previous save auto-snapshotted)`,
+                                  "success"
+                                );
+                              } catch (err) {
+                                showToast(String(err), "error");
+                              }
+                            }}
+                            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-bold cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            Restore
+                          </button>
+
+                          <button
+                            onClick={async () => {
+                              await invoke("delete_world_backup", {
+                                profileId: profile.id,
+                                backupFileName: bk.fileName,
+                              });
+                              await reloadWorldsAndBackups(profile.id);
+                            }}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 cursor-pointer"
+                            title="Delete backup"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </section>
@@ -991,6 +1207,9 @@ export function InstallationDetailPage() {
             </section>
           </div>
         )}
+
+        {/* IN-APP MOD CONFIG EDITOR TAB */}
+        {installationTab === "configs" && <ConfigEditorPanel profileId={profile.id} />}
 
         {/* SCREENSHOTS GALLERY TAB */}
         {installationTab === "screenshots" && (

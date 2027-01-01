@@ -39,12 +39,6 @@ const OPTIONS_MENU: {
     icon: PackageSearch,
   },
   {
-    id: "skins",
-    label: "Skins & Capes",
-    sub: "3D Wardrobe & Mojang API",
-    icon: Shirt,
-  },
-  {
     id: "cloud-sync",
     label: "Cloud Sync",
     sub: "Google Drive Backup",
@@ -135,7 +129,7 @@ export function Sidebar() {
                   </span>
                 )}
                 {item.id === "console" && lastCrash && (
-                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
                 )}
               </button>
             );
@@ -235,7 +229,7 @@ export function Sidebar() {
               className="min-w-0 flex-1 text-left cursor-pointer"
             >
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
-                <Radio className="w-3.5 h-3.5 animate-pulse text-emerald-400 shrink-0" />
+                <Radio className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="truncate">{runningProfile.name}</span>
               </div>
               <div className="text-[10px] text-slate-400 mt-0.5">Click for Live Console</div>
@@ -352,6 +346,21 @@ export function Sidebar() {
                     <span>Sign in with Microsoft</span>
                   </>
                 )}
+              </button>
+
+              <button
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  setActiveSection("skins");
+                }}
+                className={`w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-bold cursor-pointer transition border ${
+                  activeSection === "skins"
+                    ? "bg-cyan-500/20 text-cyan-200 border-cyan-500/40"
+                    : "bg-slate-800/90 hover:bg-slate-700/90 text-slate-100 border-slate-700/80"
+                }`}
+              >
+                <Shirt className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Skin &amp; Cape Changer</span>
               </button>
 
               <button

@@ -11,10 +11,13 @@ $ver = $pkg.version
 $setupName = "GoLauncher_${ver}_x64-setup.exe"
 $setupSrc = "$SourceDir\release-installer\$setupName"
 
+$buildId = if ($env:GOLAUNCHER_BUILD_ID) { [int64]$env:GOLAUNCHER_BUILD_ID } else { [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+
 $manifest = [ordered]@{
     version      = $ver
+    buildId      = $buildId
     title        = "GoLauncher $ver"
-    notes        = "GoLauncher $ver official update."
+    notes        = "GoLauncher $ver official update (GoBoost Hyper-Engine v2: Kernel MMCSS + Hardware GL_KHR_no_error + Oracle GraalVM Enterprise SIMD + Physical Core Isolation)."
     publishedAt  = (Get-Date -Format "yyyy-MM-dd")
     assetName    = $setupName
     installerUrl = "https://raw.githubusercontent.com/TonnamStudio/GoLauncher/main/installer/$setupName"

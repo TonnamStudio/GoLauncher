@@ -20,6 +20,10 @@ import {
   Share2,
   Clock,
   ArrowUpDown,
+  Folder,
+  MonitorUp,
+  MoreHorizontal,
+  X,
 } from "lucide-react";
 import { useLauncherStore } from "../stores/launcherStore";
 import { IconPicker, ProfileIcon } from "../components/ProfileIcon";
@@ -80,6 +84,8 @@ export function InstallationsPage() {
   const duplicateInstallation = useLauncherStore((s) => s.duplicateInstallation);
   const exportInstallation = useLauncherStore((s) => s.exportInstallation);
   const reorderInstallations = useLauncherStore((s) => s.reorderInstallations);
+  const setProfileGroup = useLauncherStore((s) => s.setProfileGroup);
+  const createDesktopShortcut = useLauncherStore((s) => s.createDesktopShortcut);
   const launchInstallation = useLauncherStore((s) => s.launchInstallation);
   const stopRunningGame = useLauncherStore((s) => s.stopRunningGame);
   const openFolder = useLauncherStore((s) => s.openFolder);
@@ -94,10 +100,40 @@ export function InstallationsPage() {
 
   const [search, setSearch] = useState("");
   const [loaderFilter, setLoaderFilter] = useState<"all" | ModLoaderType>("all");
+  const [groupFilter, setGroupFilter] = useState<string>("all");
   const [sortMode, setSortMode] = useState<SortMode>("custom");
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showPrismModal, setShowPrismModal] = useState(false);
+  const [groupEditProfile, setGroupEditProfile] = useState<{
+    id: string;
+    name: string;
+    current: string;
+  } | null>(null);
+  const [groupInput, setGroupInput] = useState("");
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!openMenuId) return;
+    const onWindowClick = () => setOpenMenuId(null);
+    window.addEventListener("click", onWindowClick);
+    return () => window.removeEventListener("click", onWindowClick);
+  }, [openMenuId]);
+
+  const existingGroups = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of profiles) {
+      if (p.groupName && p.groupName.trim()) {
+        set.add(p.groupName.trim());
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [profiles]);
+
+  const totalPlaytimeSeconds = useMemo(
+    () => profiles.reduce((acc, p) => acc + (p.playtimeSeconds || 0), 0),
+    [profiles]
+  );
 
   // Pointer-based drag-to-reorder state (works 100% reliably inside Tauri WebView2 without conflicting with OS file drop!)
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -240,10 +276,19 @@ export function InstallationsPage() {
   const displayedProfiles = useMemo(() => {
     const filtered = profiles.filter((p) => {
       if (loaderFilter !== "all" && p.loader !== loaderFilter) return false;
+      if (groupFilter === "__ungrouped__" && p.groupName && p.groupName.trim()) return false;
+      if (
+        groupFilter !== "all" &&
+        groupFilter !== "__ungrouped__" &&
+        (p.groupName || "").trim() !== groupFilter
+      ) {
+        return false;
+      }
       if (
         search.trim() &&
         !p.name.toLowerCase().includes(search.toLowerCase()) &&
-        !p.gameVersion.toLowerCase().includes(search.toLowerCase())
+        !p.gameVersion.toLowerCase().includes(search.toLowerCase()) &&
+        !(p.groupName || "").toLowerCase().includes(search.toLowerCase())
       ) {
         return false;
       }
@@ -274,7 +319,7 @@ export function InstallationsPage() {
         break;
     }
     return sorted;
-  }, [profiles, loaderFilter, search, sortMode]);
+  }, [profiles, loaderFilter, groupFilter, search, sortMode]);
 
   return (
     <div className="h-full flex flex-col">
@@ -282,11 +327,17 @@ export function InstallationsPage() {
       <div className="shrink-0 border-b border-slate-800/90 bg-[#0d1119] px-6 py-4 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-extrabold text-white tracking-tight">
-              Installations
-            </h1>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-xl font-extrabold text-white tracking-tight">
+                Installations
+              </h1>
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-800 text-emerald-300">
+                <Clock className="w-3 h-3" />
+                Total Playtime: {formatPlaytime(totalPlaytimeSeconds)}
+              </span>
+            </div>
             <p className="text-xs text-slate-400">
-              Drag the grip handle (⠿) to reorder installations, or click any card to manage mods & worlds
+              Drag the grip handle (⠿) to reorder, organize into groups, or create Desktop shortcuts
             </p>
           </div>
 
@@ -294,9 +345,10 @@ export function InstallationsPage() {
             <button
               onClick={() => setShowPrismModal(true)}
               className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 text-xs font-semibold transition cursor-pointer"
+              title="Import from Prism Launcher, Modrinth App, CurseForge App, or Official Launcher"
             >
               <Import className="w-4 h-4 text-cyan-400" />
-              Import from Prism
+              Import Launcher
             </button>
 
             <button
@@ -399,6 +451,52 @@ export function InstallationsPage() {
             </div>
           </div>
         </div>
+
+        {/* Instance Groups / Folders Filter Bar */}
+        {existingGroups.length > 0 && (
+          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+            <Folder className="w-3.5 h-3.5 text-slate-500 mr-1" />
+            <button
+              type="button"
+              onClick={() => setGroupFilter("all")}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                groupFilter === "all"
+                  ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                  : "bg-slate-900/70 text-slate-400 border border-slate-800 hover:text-slate-200"
+              }`}
+            >
+              All Groups ({profiles.length})
+            </button>
+            {existingGroups.map((g) => {
+              const count = profiles.filter((p) => (p.groupName || "").trim() === g).length;
+              return (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setGroupFilter(g)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                    groupFilter === g
+                      ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
+                      : "bg-slate-900/70 text-slate-400 border border-slate-800 hover:text-slate-200"
+                  }`}
+                >
+                  {g} ({count})
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setGroupFilter("__ungrouped__")}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                groupFilter === "__ungrouped__"
+                  ? "bg-slate-700 text-white border border-slate-600"
+                  : "bg-slate-900/70 text-slate-500 border border-slate-800 hover:text-slate-300"
+              }`}
+            >
+              Ungrouped
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Main Installations Area */}
@@ -493,6 +591,11 @@ export function InstallationsPage() {
                         <span className="text-[11px] font-semibold text-slate-300 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
                           {p.gameVersion}
                         </span>
+                        {p.groupName && (
+                          <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/10 px-2 py-0.5 rounded border border-cyan-500/30 truncate max-w-[100px]">
+                            {p.groupName}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-slate-500 mt-1.5">
                         <span>{p.modCount} Mods</span>
@@ -507,13 +610,13 @@ export function InstallationsPage() {
 
                   {/* Card Footer Actions */}
                   <div
-                    className="flex items-center justify-between gap-1.5 pt-2 border-t border-slate-800/80"
+                    className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <div className="flex items-center gap-0.5">
+                    <div className="flex items-center gap-1 min-w-0">
                       <button
                         onClick={() => openInstallation(p.id, "add-content")}
-                        className="flex items-center gap-1 px-2 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer"
+                        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition cursor-pointer shrink-0"
                         title="Add mods to this installation"
                       >
                         <PackagePlus className="w-3.5 h-3.5 text-emerald-400" />
@@ -521,42 +624,110 @@ export function InstallationsPage() {
                       </button>
 
                       <button
-                        onClick={() => duplicateInstallation(p.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-cyan-300 hover:bg-slate-800 transition cursor-pointer"
-                        title="Duplicate installation"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
-                        onClick={() => handleExportDialog(p.id, p.name)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-amber-300 hover:bg-slate-800 transition cursor-pointer"
-                        title="Export as .mrpack or Prism .zip"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                      </button>
-
-                      <button
                         onClick={() => openFolder(p.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition cursor-pointer"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition cursor-pointer shrink-0"
                         title="Open installation folder"
                       >
                         <FolderOpen className="w-3.5 h-3.5" />
                       </button>
 
-                      <button
-                        onClick={() => deleteInstallation(p.id)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
-                        title="Delete installation"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenMenuId((cur) => (cur === p.id ? null : p.id));
+                          }}
+                          className={`p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
+                            openMenuId === p.id
+                              ? "bg-slate-700 text-white"
+                              : "text-slate-400 hover:text-slate-100 hover:bg-slate-800"
+                          }`}
+                          title="More actions"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+
+                        {openMenuId === p.id && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="absolute bottom-9 left-0 z-40 w-48 rounded-xl bg-[#131926] border border-slate-700/90 shadow-2xl p-1.5 space-y-0.5"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setGroupEditProfile({
+                                  id: p.id,
+                                  name: p.name,
+                                  current: p.groupName || "",
+                                });
+                                setGroupInput(p.groupName || "");
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                            >
+                              <Folder className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                              <span>Set Group / Folder</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                createDesktopShortcut(p.id);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                            >
+                              <MonitorUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              <span>Desktop Shortcut</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                duplicateInstallation(p.id);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                            >
+                              <Copy className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                              <span>Duplicate</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                handleExportDialog(p.id, p.name);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer text-left"
+                            >
+                              <Share2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <span>Export Pack</span>
+                            </button>
+
+                            <div className="my-1 border-t border-slate-800" />
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                deleteInstallation(p.id);
+                              }}
+                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-400 hover:bg-rose-500/15 cursor-pointer text-left"
+                            >
+                              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
 
                     {isRunning ? (
                       <button
                         onClick={() => stopRunningGame(p.id)}
-                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs transition cursor-pointer"
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-bold text-xs transition cursor-pointer shrink-0"
                         title="Force Stop Minecraft"
                       >
                         <Square className="w-3 h-3 fill-current" />
@@ -566,7 +737,7 @@ export function InstallationsPage() {
                       <button
                         disabled={isLaunching}
                         onClick={() => launchInstallation(p.id)}
-                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition cursor-pointer"
+                        className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition cursor-pointer shrink-0"
                       >
                         {isLaunching ? (
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -703,6 +874,87 @@ export function InstallationsPage() {
 
       {/* Prism Launcher Import Modal */}
       {showPrismModal && <PrismImportModal onClose={() => setShowPrismModal(false)} />}
+
+      {/* Assign Instance Group Modal */}
+      {groupEditProfile && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#101521] border border-slate-700/80 p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-extrabold text-white">Assign Instance Group</h3>
+                <p className="text-xs text-slate-400 truncate">{groupEditProfile.name}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGroupEditProfile(null)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <input
+              type="text"
+              autoFocus
+              value={groupInput}
+              onChange={(e) => setGroupInput(e.target.value)}
+              placeholder="e.g. SMP, Modpacks, PvP, Testing (leave empty to ungroup)"
+              className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+
+            <div className="flex flex-wrap gap-1.5">
+              {Array.from(new Set([...existingGroups, "SMP", "Modpacks", "PvP", "Testing"])).map(
+                (preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setGroupInput(preset)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                      groupInput.trim() === preset
+                        ? "bg-cyan-500/20 border-cyan-500/50 text-cyan-300"
+                        : "bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                )
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={async () => {
+                  await setProfileGroup(groupEditProfile.id, null);
+                  setGroupEditProfile(null);
+                }}
+                className="text-xs font-semibold text-rose-400 hover:text-rose-300 cursor-pointer"
+              >
+                Remove Group
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGroupEditProfile(null)}
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await setProfileGroup(groupEditProfile.id, groupInput.trim() || null);
+                    setGroupEditProfile(null);
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+                >
+                  Save Group
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Create Installation Modal */}
       {showCreateModal && (

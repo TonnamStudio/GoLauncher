@@ -86,6 +86,11 @@ impl Database {
             "UPDATE profiles SET sync_uuid = id WHERE sync_uuid IS NULL OR sync_uuid = ''",
             [],
         );
+        let _ = conn.execute("ALTER TABLE profiles ADD COLUMN group_name TEXT", []);
+        let _ = conn.execute(
+            "ALTER TABLE profiles ADD COLUMN auto_backup_worlds INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
 
         let db = Self {
             conn: Mutex::new(conn),
@@ -303,7 +308,9 @@ impl Database {
                     p.icon, p.memory_mb, p.jvm_args, p.java_path, p.last_played, p.created_at,
                     COALESCE(p.playtime_seconds, 0), COALESCE(p.sort_order, 0),
                     (SELECT COUNT(*) FROM installed_content ic WHERE ic.profile_id = p.id AND ic.content_type = 'mod') as mod_count,
-                    COALESCE(NULLIF(p.sync_uuid, ''), p.id) as sync_uuid
+                    COALESCE(NULLIF(p.sync_uuid, ''), p.id) as sync_uuid,
+                    p.group_name,
+                    COALESCE(p.auto_backup_worlds, 0)
              FROM profiles p
              ORDER BY p.sort_order ASC, COALESCE(p.last_played, p.created_at) DESC",
         )?;
@@ -327,9 +334,44 @@ impl Database {
                 sort_order: row.get(14)?,
                 mod_count: row.get::<_, i64>(15)? as usize,
                 sync_uuid: row.get(16)?,
+                group_name: row.get(17)?,
+                auto_backup_worlds: row.get::<_, i64>(18).unwrap_or(0) != 0,
             })
         })?;
         Ok(iter.filter_map(Result::ok).collect())
+    }
+
+    pub fn set_profile_group(
+        &self,
+        id: &str,
+        group_name: Option<String>,
+    ) -> anyhow::Result<GameProfile> {
+        let clean = group_name
+            .map(|g| g.trim().to_string())
+            .filter(|g| !g.is_empty());
+        {
+            let conn = self.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE profiles SET group_name = ?1 WHERE id = ?2",
+                params![clean, id],
+            )?;
+        }
+        self.get_profile(id)
+    }
+
+    pub fn set_profile_auto_backup(
+        &self,
+        id: &str,
+        enabled: bool,
+    ) -> anyhow::Result<GameProfile> {
+        {
+            let conn = self.conn.lock().unwrap();
+            conn.execute(
+                "UPDATE profiles SET auto_backup_worlds = ?1 WHERE id = ?2",
+                params![if enabled { 1 } else { 0 }, id],
+            )?;
+        }
+        self.get_profile(id)
     }
 
     pub fn get_profile(&self, id: &str) -> anyhow::Result<GameProfile> {

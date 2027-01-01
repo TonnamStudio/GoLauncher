@@ -29,6 +29,8 @@ pub struct LauncherUpdateInfo {
 struct RepoVersionManifest {
     version: String,
     #[serde(default)]
+    build_id: Option<u64>,
+    #[serde(default)]
     title: Option<String>,
     #[serde(default)]
     notes: Option<String>,
@@ -42,6 +44,12 @@ struct RepoVersionManifest {
 
 pub fn current_launcher_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+pub fn current_launcher_build_id() -> u64 {
+    option_env!("GOLAUNCHER_BUILD_ID")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0)
 }
 
 /// Parses `"v1.2.3"` or `"1.2"` into `(major, minor, patch)` for reliable version comparison.
@@ -112,7 +120,12 @@ async fn check_repo_version_json(
             ))
         });
 
-    let has_update = is_newer_version(current, &clean_latest);
+    let cur_build = current_launcher_build_id();
+    let remote_build = manifest.build_id.unwrap_or(0);
+    let same_ver_hotfix = parse_semver_tuple(&clean_latest) == parse_semver_tuple(current)
+        && cur_build > 0
+        && remote_build > cur_build;
+    let has_update = is_newer_version(current, &clean_latest) || same_ver_hotfix;
     Some(LauncherUpdateInfo {
         current_version: current.to_string(),
         latest_version: clean_latest.clone(),

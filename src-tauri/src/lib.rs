@@ -6,6 +6,8 @@ pub mod db;
 pub mod discord;
 pub mod launcher;
 pub mod models;
+pub mod music;
+pub mod music_auth;
 pub mod paths;
 pub mod performance;
 pub mod runtime;
@@ -26,9 +28,19 @@ use auth::skins::{
     set_active_minecraft_cape, upload_skin_png_file,
 };
 use content::conflict_checker::scan_profile_mod_conflicts;
+use content::external_import::{discover_external_instances, import_external_instances};
 use content::extras::{
-    add_saved_server, delete_screenshot, duplicate_installation, export_installation_archive,
-    list_saved_servers, list_screenshots, list_world_saves, remove_saved_server,
+    add_saved_server, backup_profile_world as backup_profile_world_impl,
+    create_desktop_shortcut as create_desktop_shortcut_impl,
+    delete_profile_world as delete_profile_world_impl, delete_screenshot,
+    delete_world_backup as delete_world_backup_impl, duplicate_installation,
+    duplicate_profile_world as duplicate_profile_world_impl, export_installation_archive,
+    list_profile_configs as list_profile_configs_impl, list_saved_servers, list_screenshots,
+    list_world_backups as list_world_backups_impl, list_world_saves,
+    read_profile_config as read_profile_config_impl, remove_saved_server,
+    reset_profile_config as reset_profile_config_impl,
+    restore_world_backup as restore_world_backup_impl,
+    save_profile_config as save_profile_config_impl,
 };
 use content::server_ping::ping_servers_batch;
 use content::installer::{
@@ -45,17 +57,22 @@ use db::Database;
 use discord::DiscordRpcManager;
 use launcher::fabric::{fetch_fabric_or_quilt_versions, prepare_fabric_or_quilt};
 use launcher::forge::{fetch_forge_or_neoforge_versions, prepare_forge_or_neoforge};
-use launcher::process::launch_profile_process;
+use launcher::process::{
+    launch_profile_process, upload_log_to_mclogs as upload_log_to_mclogs_impl,
+};
 use launcher::vanilla::{
     fetch_minecraft_versions, prepare_vanilla_version, MinecraftVersionEntry,
 };
 use models::{
-    CloudInstallationEntry, ContentType, GameProfile, GoogleDriveStatus, InstalledContent,
-    LauncherSettings, LocalSkinEntry, MinecraftSkinProfile, ModLoaderType, ModPreflightReport,
-    ModpackVersionEntry, PerformanceHardwareProfile, PlayerAccount, PrismInstanceCandidate,
-    ProjectDetailsInfo, QuickPlayTarget, SavedServerEntry, ScreenshotEntry, ServerLiveStatus,
-    UnifiedSearchItem, WorldSaveEntry,
+    CloudInstallationEntry, ConfigFileEntry, ContentType, ExternalInstanceCandidate, GameProfile,
+    GoogleDriveStatus, InstalledContent, LauncherSettings, LocalSkinEntry, MclogsUploadResult,
+    MinecraftSkinProfile, ModLoaderType, ModPreflightReport, ModpackVersionEntry,
+    MusicAccountsStatus, MusicPlaylist, MusicStreamResult, MusicTrack, PerformanceHardwareProfile,
+    PlayerAccount, PrismInstanceCandidate, ProjectDetailsInfo, QuickPlayTarget,
+    RemoteLibraryPlaylist, SavedServerEntry, ScreenshotEntry, ServerLiveStatus, UnifiedSearchItem,
+    WorldBackupEntry, WorldSaveEntry,
 };
+use music::MusicAudioProxy;
 use paths::LauncherPaths;
 use runtime::downloader::{download_single_file, emit_progress, DownloadTaskItem};
 use runtime::java_manager::{
@@ -79,6 +96,8 @@ pub struct AppState {
     pub running_pids: Arc<Mutex<HashMap<String, u32>>>,
     pub user_stopped_set: Arc<Mutex<HashSet<String>>>,
     pub discord: Arc<DiscordRpcManager>,
+    pub music_proxy: Arc<MusicAudioProxy>,
+    pub startup_launch_profile: Mutex<Option<String>>,
 }
 
 #[tauri::command]
@@ -593,6 +612,23 @@ async fn install_java_version(
     let p = ensure_java_runtime(&app, &state.http, &state.paths, major)
         .await
         .map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn install_graalvm_version(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    major: u32,
+) -> Result<String, String> {
+    let p = crate::runtime::java_manager::install_graalvm_runtime(
+        &app,
+        &state.http,
+        &state.paths,
+        major,
+    )
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().to_string())
 }
 
@@ -1340,6 +1376,424 @@ async fn install_launcher_update(
     .map_err(|e| e.to_string())
 }
 
+// =========================================================================
+// GoLauncher 1.3.0: World Backups, Config Editor, mclo.gs, Groups,
+// Desktop Shortcuts, External Importers & Built-in Music Player
+// =========================================================================
+
+#[tauri::command]
+fn set_profile_group(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    group_name: Option<String>,
+) -> Result<GameProfile, String> {
+    state
+        .db
+        .set_profile_group(&profile_id, group_name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_profile_auto_backup(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    enabled: bool,
+) -> Result<GameProfile, String> {
+    state
+        .db
+        .set_profile_auto_backup(&profile_id, enabled)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_desktop_shortcut(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+) -> Result<String, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    create_desktop_shortcut_impl(&profile.id, &profile.name).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn consume_startup_launch_profile(state: State<'_, Arc<AppState>>) -> Option<String> {
+    state.startup_launch_profile.lock().unwrap().take()
+}
+
+#[tauri::command]
+fn backup_profile_world(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    world_folder: String,
+) -> Result<WorldBackupEntry, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    backup_profile_world_impl(&state.paths, &profile.slug, &world_folder, false)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_world_backups(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+) -> Result<Vec<WorldBackupEntry>, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    Ok(list_world_backups_impl(&state.paths, &profile.slug))
+}
+
+#[tauri::command]
+fn restore_world_backup(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    backup_file_name: String,
+) -> Result<String, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    restore_world_backup_impl(&state.paths, &profile.slug, &backup_file_name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_world_backup(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    backup_file_name: String,
+) -> Result<(), String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    delete_world_backup_impl(&state.paths, &profile.slug, &backup_file_name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn duplicate_profile_world(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    world_folder: String,
+) -> Result<String, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    duplicate_profile_world_impl(&state.paths, &profile.slug, &world_folder)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_profile_world(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    world_folder: String,
+) -> Result<(), String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    delete_profile_world_impl(&state.paths, &profile.slug, &world_folder)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_profile_configs(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+) -> Result<Vec<ConfigFileEntry>, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    Ok(list_profile_configs_impl(&state.paths, &profile.slug))
+}
+
+#[tauri::command]
+fn read_profile_config(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    rel_path: String,
+) -> Result<String, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    read_profile_config_impl(&state.paths, &profile.slug, &rel_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_profile_config(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    rel_path: String,
+    content: String,
+) -> Result<(), String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    save_profile_config_impl(&state.paths, &profile.slug, &rel_path, &content)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reset_profile_config(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    rel_path: String,
+) -> Result<String, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    reset_profile_config_impl(&state.paths, &profile.slug, &rel_path).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn upload_log_to_mclogs(
+    state: State<'_, Arc<AppState>>,
+    content: String,
+) -> Result<MclogsUploadResult, String> {
+    upload_log_to_mclogs_impl(&state.http, &content)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn disable_culprit_mod(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+    mod_hint: String,
+) -> Result<String, String> {
+    let profile = state.db.get_profile(&profile_id).map_err(|e| e.to_string())?;
+    let items = state
+        .db
+        .list_installed_content(&profile.id)
+        .map_err(|e| e.to_string())?;
+    let needle = mod_hint.trim().to_lowercase();
+    let needle_norm = needle.replace(['-', '_', ' '], "").trim_end_matches(".jar").to_string();
+
+    if let Some(matched) = items.iter().find(|it| {
+        if !it.enabled || it.content_type != ContentType::Mod {
+            return false;
+        }
+        let fn_l = it.file_name.to_lowercase();
+        let nm_l = it.name.to_lowercase();
+        let fn_norm = fn_l.replace(['-', '_', ' '], "");
+        let nm_norm = nm_l.replace(['-', '_', ' '], "");
+        fn_l.contains(&needle)
+            || nm_l.contains(&needle)
+            || (!needle_norm.is_empty() && (fn_norm.contains(&needle_norm) || nm_norm.contains(&needle_norm)))
+    }) {
+        toggle_content_enabled(&state.db, &state.paths, &profile, &matched.id, false)
+            .map_err(|e| e.to_string())?;
+        return Ok(matched.name.clone());
+    }
+
+    // Fallback: scan disk `mods/` directly for any enabled `.jar` matching the hint
+    let mods_dir = state.paths.profile_dir(&profile.slug).join("mods");
+    if let Ok(entries) = fs::read_dir(&mods_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_file() {
+                continue;
+            }
+            let fname = entry.file_name().to_string_lossy().to_string();
+            let lower = fname.to_lowercase();
+            if !lower.ends_with(".jar") {
+                continue;
+            }
+            let fn_norm = lower.replace(['-', '_', ' '], "");
+            if lower.contains(&needle) || (!needle_norm.is_empty() && fn_norm.contains(&needle_norm)) {
+                let disabled = mods_dir.join(format!("{fname}.disabled"));
+                fs::rename(&p, &disabled).map_err(|e| e.to_string())?;
+                return Ok(fname);
+            }
+        }
+    }
+
+    Err(format!(
+        "Could not find an enabled mod matching '{mod_hint}' in '{}'",
+        profile.name
+    ))
+}
+
+#[tauri::command]
+fn list_external_launcher_instances(
+    source: String,
+    custom_root: Option<String>,
+) -> Result<Vec<ExternalInstanceCandidate>, String> {
+    let custom = custom_root
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
+    Ok(discover_external_instances(&source, custom.as_deref()))
+}
+
+#[tauri::command]
+fn import_external_launcher_instances(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    source: String,
+    selected_ids: Vec<String>,
+    custom_root: Option<String>,
+) -> Result<Vec<GameProfile>, String> {
+    let custom = custom_root
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
+    import_external_instances(
+        &app,
+        &state.db,
+        &state.paths,
+        &source,
+        &selected_ids,
+        custom.as_deref(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_music_playlists(state: State<'_, Arc<AppState>>) -> Vec<MusicPlaylist> {
+    music::load_music_playlists(&state.paths)
+}
+
+#[tauri::command]
+async fn import_music_url(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    url: String,
+) -> Result<MusicPlaylist, String> {
+    music::import_music_url(Some(&app), &state.db, &state.http, &state.paths, &url)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_music_accounts_status(state: State<'_, Arc<AppState>>) -> MusicAccountsStatus {
+    music_auth::get_music_accounts_status(&state.db)
+}
+
+#[tauri::command]
+async fn sign_in_youtube_music(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<MusicAccountsStatus, String> {
+    music_auth::sign_in_youtube_music(&app, &state.db, &state.http)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sign_out_youtube_music(
+    state: State<'_, Arc<AppState>>,
+) -> Result<MusicAccountsStatus, String> {
+    music_auth::sign_out_youtube_music(&state.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sign_in_spotify(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<MusicAccountsStatus, String> {
+    music_auth::sign_in_spotify(&app, &state.db, &state.http)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sign_out_spotify(state: State<'_, Arc<AppState>>) -> Result<MusicAccountsStatus, String> {
+    music_auth::sign_out_spotify(&state.db).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn list_music_library(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    provider: String,
+) -> Result<Vec<RemoteLibraryPlaylist>, String> {
+    match provider.to_lowercase().as_str() {
+        "youtube" | "ytmusic" => {
+            music_auth::list_youtube_music_library(&app, &state.db, &state.http)
+                .await
+                .map_err(|e| e.to_string())
+        }
+        "spotify" => music_auth::list_spotify_library(&app, &state.db, &state.http)
+            .await
+            .map_err(|e| e.to_string()),
+        other => Err(format!("Unsupported music provider: {other}")),
+    }
+}
+
+#[tauri::command]
+async fn import_music_library_playlist(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    provider: String,
+    playlist_id: String,
+    name_hint: Option<String>,
+    cover_hint: Option<String>,
+) -> Result<MusicPlaylist, String> {
+    match provider.to_lowercase().as_str() {
+        "youtube" | "ytmusic" => music_auth::fetch_ytm_authenticated_playlist(
+            Some(&app),
+            &state.db,
+            &state.http,
+            &state.paths,
+            &playlist_id,
+            name_hint.as_deref(),
+            cover_hint.as_deref(),
+        )
+        .await
+        .map_err(|e| e.to_string()),
+        "spotify" => music_auth::fetch_spotify_authenticated_playlist(
+            Some(&app),
+            &state.db,
+            &state.http,
+            &state.paths,
+            &playlist_id,
+        )
+        .await
+        .map_err(|e| e.to_string()),
+        other => Err(format!("Unsupported music provider: {other}")),
+    }
+}
+
+#[tauri::command]
+async fn search_music_tracks(
+    state: State<'_, Arc<AppState>>,
+    query: String,
+) -> Result<Vec<MusicTrack>, String> {
+    music::search_music_tracks(&state.http, &query)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn resolve_music_stream(
+    state: State<'_, Arc<AppState>>,
+    track: MusicTrack,
+    playlist_id: Option<String>,
+) -> Result<MusicStreamResult, String> {
+    music::resolve_track_stream(
+        &state.http,
+        &state.music_proxy,
+        &state.paths,
+        &track,
+        playlist_id.as_deref(),
+    )
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_custom_music_playlist(
+    state: State<'_, Arc<AppState>>,
+    name: String,
+) -> Result<Vec<MusicPlaylist>, String> {
+    music::create_custom_playlist(&state.paths, &name).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_music_playlist(
+    state: State<'_, Arc<AppState>>,
+    playlist_id: String,
+) -> Result<Vec<MusicPlaylist>, String> {
+    music::delete_music_playlist(&state.paths, &playlist_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_track_to_music_playlist(
+    state: State<'_, Arc<AppState>>,
+    playlist_id: String,
+    track: MusicTrack,
+) -> Result<Vec<MusicPlaylist>, String> {
+    music::add_track_to_playlist(&state.paths, &playlist_id, track).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_track_from_music_playlist(
+    state: State<'_, Arc<AppState>>,
+    playlist_id: String,
+    track_id: String,
+) -> Result<Vec<MusicPlaylist>, String> {
+    music::remove_track_from_playlist(&state.paths, &playlist_id, &track_id)
+        .map_err(|e| e.to_string())
+}
+
 pub fn run() {
     let paths = LauncherPaths::init().expect("Failed to initialize GoLauncher directories");
     let data_dir_str = paths.root.to_string_lossy().to_string();
@@ -1351,8 +1805,15 @@ pub fn run() {
         }
     }
 
+    // Parse optional Desktop Shortcut CLI flag: `--launch-profile <profile_id>`
+    let cli_args: Vec<String> = std::env::args().collect();
+    let startup_profile = cli_args
+        .windows(2)
+        .find(|w| w[0] == "--launch-profile")
+        .map(|w| w[1].clone());
+
     let http = reqwest::Client::builder()
-        .user_agent("TonnamStudio/GoLauncher/1.2.1 (https://github.com/TonnamStudio/GoLauncher)")
+        .user_agent("TonnamStudio/GoLauncher/1.3.0 (https://github.com/TonnamStudio/GoLauncher)")
         .pool_max_idle_per_host(64)
         .tcp_nodelay(true)
         .connect_timeout(Duration::from_secs(12))
@@ -1379,6 +1840,8 @@ pub fn run() {
         running_pids: Arc::new(Mutex::new(HashMap::new())),
         user_stopped_set: Arc::new(Mutex::new(HashSet::new())),
         discord,
+        music_proxy: Arc::new(MusicAudioProxy::new()),
+        startup_launch_profile: Mutex::new(startup_profile),
     });
 
     tauri::Builder::default()
@@ -1411,6 +1874,7 @@ pub fn run() {
             poll_microsoft_login,
             get_java_statuses,
             install_java_version,
+            install_graalvm_version,
             prepare_installation,
             launch_game,
             kill_running_game,
@@ -1458,9 +1922,42 @@ pub fn run() {
             upload_installation_to_google_drive,
             download_installation_from_google_drive,
             delete_cloud_installation,
+            set_profile_group,
+            set_profile_auto_backup,
+            create_desktop_shortcut,
+            consume_startup_launch_profile,
+            backup_profile_world,
+            list_world_backups,
+            restore_world_backup,
+            delete_world_backup,
+            duplicate_profile_world,
+            delete_profile_world,
+            list_profile_configs,
+            read_profile_config,
+            save_profile_config,
+            reset_profile_config,
+            upload_log_to_mclogs,
+            disable_culprit_mod,
+            list_external_launcher_instances,
+            import_external_launcher_instances,
+            list_music_playlists,
+            import_music_url,
+            search_music_tracks,
+            resolve_music_stream,
+            create_custom_music_playlist,
+            delete_music_playlist,
+            add_track_to_music_playlist,
+            remove_track_from_music_playlist,
+            get_music_accounts_status,
+            sign_in_youtube_music,
+            sign_out_youtube_music,
+            sign_in_spotify,
+            sign_out_spotify,
+            list_music_library,
+            import_music_library_playlist,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running GoLauncher 1.2.1");
+        .expect("error while running GoLauncher 1.3.0");
 }
 
 #[cfg(test)]
@@ -1548,6 +2045,8 @@ mod tests {
             sort_order: 0,
             mod_count: 1,
             sync_uuid: Some("1".into()),
+            group_name: None,
+            auto_backup_worlds: false,
         };
         let log = "Mod 'Sodium' (sodium) 0.6.0 requires any version of fabric-api, which is missing!";
         let advice = analyze_crash_log(&dummy, 1, log);
@@ -1555,14 +2054,44 @@ mod tests {
     }
 
     #[test]
+    fn test_culprit_mod_detection_and_log_sanitization() {
+        use crate::launcher::process::{detect_culprit_mod_hint, sanitize_log_for_upload};
+        let log = "Mixin apply for mod journeymap failed journeymap.mixins.json:WorldMixin";
+        assert_eq!(detect_culprit_mod_hint(log).as_deref(), Some("journeymap"));
+
+        let dirty = "--accessToken secret123 path C:\\Users\\tonnam\\AppData\\Roaming\\GoLauncher";
+        let clean = sanitize_log_for_upload(dirty);
+        assert!(!clean.contains("secret123"));
+        assert!(!clean.contains("tonnam"));
+        assert!(clean.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn test_official_launcher_version_id_parsing() {
+        use crate::content::external_import::parse_official_version_id;
+        assert_eq!(
+            parse_official_version_id("fabric-loader-0.16.10-1.21.4"),
+            ("1.21.4".into(), ModLoaderType::Fabric, Some("0.16.10".into()))
+        );
+        assert_eq!(
+            parse_official_version_id("1.20.1-forge-47.3.0"),
+            ("1.20.1".into(), ModLoaderType::Forge, Some("47.3.0".into()))
+        );
+        assert_eq!(
+            parse_official_version_id("neoforge-21.1.72"),
+            ("1.21.1".into(), ModLoaderType::Neoforge, Some("21.1.72".into()))
+        );
+    }
+
+    #[test]
     fn test_github_updater_semver_comparison() {
         use crate::updater::{current_launcher_version, is_newer_version, parse_semver_tuple};
-        assert_eq!(current_launcher_version(), "1.2.1");
-        assert_eq!(parse_semver_tuple("v1.2.2"), (1, 2, 2));
-        assert!(is_newer_version("1.2.1", "v1.2.2"));
+        assert_eq!(current_launcher_version(), "1.3.0");
+        assert_eq!(parse_semver_tuple("v1.3.1"), (1, 3, 1));
+        assert!(is_newer_version("1.3.0", "v1.3.1"));
         assert!(is_newer_version("1.2.1", "1.3.0"));
-        assert!(!is_newer_version("1.2.1", "v1.2.1"));
-        assert!(!is_newer_version("1.2.1", "1.2.0"));
+        assert!(!is_newer_version("1.3.0", "v1.3.0"));
+        assert!(!is_newer_version("1.3.0", "1.2.1"));
     }
 
     #[test]

@@ -20,6 +20,8 @@ export interface GameProfile {
   sortOrder: number;
   modCount: number;
   syncUuid?: string | null;
+  groupName?: string | null;
+  autoBackupWorlds?: boolean;
 }
 
 export interface PlayerAccount {
@@ -102,6 +104,102 @@ export interface WorldSaveEntry {
   displayName: string;
   iconDataUrl?: string | null;
   modifiedAt: string;
+  sizeBytes?: number;
+}
+
+export interface WorldBackupEntry {
+  fileName: string;
+  worldFolder: string;
+  sizeBytes: number;
+  createdAt: string;
+  filePath: string;
+  isAuto: boolean;
+}
+
+export interface ConfigFileEntry {
+  relPath: string;
+  fileName: string;
+  extension: string;
+  sizeBytes: number;
+  modifiedAt: string;
+  hasBackup: boolean;
+}
+
+export interface MclogsUploadResult {
+  id: string;
+  url: string;
+  rawUrl: string;
+}
+
+export interface ExternalInstanceCandidate {
+  source: "modrinth" | "curseforge" | "official" | string;
+  id: string;
+  name: string;
+  path: string;
+  gameVersion: string;
+  loader: string;
+  loaderVersion?: string | null;
+  iconDataUrl?: string | null;
+  modCount: number;
+  hasSaves: boolean;
+  memoryMb?: number | null;
+}
+
+export interface MusicTrack {
+  id: string;
+  title: string;
+  artist: string;
+  durationText: string;
+  durationSeconds: number;
+  thumbnailUrl?: string | null;
+  source: "youtube" | "spotify" | string;
+  youtubeId?: string | null;
+  sourceUrl: string;
+}
+
+export interface MusicPlaylist {
+  id: string;
+  name: string;
+  source: "youtube" | "spotify" | "custom" | string;
+  sourceUrl?: string | null;
+  author?: string | null;
+  coverUrl?: string | null;
+  tracks: MusicTrack[];
+  updatedAt: string;
+}
+
+export interface MusicStreamResult {
+  youtubeId: string;
+  playbackMode: "audio" | "embed" | string;
+  streamUrl: string;
+  mimeType: string;
+  title: string;
+  artist: string;
+  durationSeconds: number;
+  thumbnailUrl?: string | null;
+  fallbackEmbedUrl: string;
+}
+
+export interface MusicProviderAccount {
+  connected: boolean;
+  displayName?: string | null;
+  handle?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface MusicAccountsStatus {
+  youtubeMusic: MusicProviderAccount;
+  spotify: MusicProviderAccount;
+}
+
+export interface RemoteLibraryPlaylist {
+  id: string;
+  name: string;
+  source: "youtube" | "spotify" | string;
+  trackCount?: number | null;
+  coverUrl?: string | null;
+  sourceUrl: string;
+  isLiked: boolean;
 }
 
 export interface SavedServerEntry {
@@ -267,6 +365,7 @@ export interface CrashReportAdvice {
   detail: string;
   suggestedModQuery?: string | null;
   suggestedAction?: string | null;
+  culpritModHint?: string | null;
 }
 
 export interface MinecraftVersionEntry {
@@ -288,6 +387,7 @@ export interface JavaRuntimeStatus {
   installed: boolean;
   path?: string | null;
   versionString?: string | null;
+  isGraalvm?: boolean;
 }
 
 export interface LauncherUpdateInfo {
